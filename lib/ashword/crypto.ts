@@ -28,6 +28,13 @@ export interface WrappedRoomKeyEnvelope {
   ct: string;
 }
 
+export interface KeyResendEnvelope {
+  v: 1;
+  epk: string;
+  iv: string;
+  ct: string;
+}
+
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const FILE_CHUNK_BYTES = 64 * 1024;
 
@@ -361,6 +368,72 @@ export async function unwrapRoomKeyFromPeer(
   const roomKeyB64 = toBase64(rawBytes);
   const roomKey = await importRoomKey(roomKeyB64);
   return { roomKey, roomKeyB64 };
+}
+
+export async function wrapSessionKeysForPeer(
+  roomKeyB64: string,
+  knockKeyB64: string,
+  peerPublicKeyB64: string
+): Promise<KeyResendEnvelope> {
+  const ephemeral = await generateEcdhKeyPair();
+  const wrappingKey = await deriveSharedAesKey(
+    ephemeral.privateKey,
+    peerPublicKeyB64
+  );
+
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const payload = new TextEncoder().encode(
+    JSON.stringify({ roomKeyB64, knockKeyB64 })
+  );
+  const ct = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    wrappingKey,
+    payload
+  );
+
+  return {
+    v: 1,
+    epk: ephemeral.publicKeyB64,
+    iv: toBase64(iv),
+    ct: toBase64(new Uint8Array(ct)),
+  };
+}
+
+export async function unwrapSessionKeysFromPeer(
+  envelope: KeyResendEnvelope,
+  ownPrivateKey: CryptoKey
+): Promise<{
+  roomKey: CryptoKey;
+  roomKeyB64: string;
+  knockKey: CryptoKey;
+  knockKeyB64: string;
+}> {
+  const wrappingKey = await deriveSharedAesKey(ownPrivateKey, envelope.epk);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(envelope.iv) },
+    wrappingKey,
+    fromBase64(envelope.ct)
+  );
+  const parsed = JSON.parse(new TextDecoder().decode(plaintext)) as {
+    roomKeyB64?: string;
+    knockKeyB64?: string;
+  };
+  if (
+    typeof parsed.roomKeyB64 !== "string" ||
+    typeof parsed.knockKeyB64 !== "string"
+  ) {
+    throw new Error("Invalid key resend payload");
+  }
+  const [roomKey, knockKey] = await Promise.all([
+    importRoomKey(parsed.roomKeyB64),
+    importKnockKey(parsed.knockKeyB64),
+  ]);
+  return {
+    roomKey,
+    roomKeyB64: parsed.roomKeyB64,
+    knockKey,
+    knockKeyB64: parsed.knockKeyB64,
+  };
 }
 
 export async function encryptJsonPayload<T>(

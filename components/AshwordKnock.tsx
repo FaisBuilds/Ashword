@@ -6,9 +6,15 @@ import { Button } from "@/components/ui/button";
 
 export interface AshwordKnockProps {
   onCancel: () => Promise<void>;
+  title?: string;
+  description?: string;
 }
 
-export function AshwordKnock({ onCancel }: AshwordKnockProps) {
+export function AshwordKnock({
+  onCancel,
+  title = "Knocking…",
+  description = "Waiting for someone inside the room to let you in and share the room key.",
+}: AshwordKnockProps) {
   const [cancelling, setCancelling] = React.useState(false);
 
   async function handleCancel() {
@@ -21,7 +27,7 @@ export function AshwordKnock({ onCancel }: AshwordKnockProps) {
   }
 
   return (
-    <main className="min-h-[100dvh] bg-background text-foreground flex flex-col justify-between px-6 py-10 sm:px-10">
+    <main className="min-h-[100dvh] bg-background text-foreground flex flex-col justify-between px-4 py-8 sm:px-10 sm:py-10">
       <header className="mx-auto w-full max-w-2xl flex items-center gap-3">
         <Image src="/ashword-logo.svg" alt="Ashword" width={28} height={28} />
         <span className="text-sm tracking-[0.18em] uppercase text-foreground">
@@ -39,13 +45,12 @@ export function AshwordKnock({ onCancel }: AshwordKnockProps) {
             data-testid="knocking-heading"
             className="text-2xl font-medium tracking-tight"
           >
-            Knocking…
+            {title}
           </h1>
         </div>
 
         <p className="text-sm text-muted-foreground max-w-[48ch] leading-relaxed">
-          Waiting for someone inside the room to let you in and share the room
-          key.
+          {description}
         </p>
 
         <Button
@@ -53,7 +58,7 @@ export function AshwordKnock({ onCancel }: AshwordKnockProps) {
           variant="outline"
           disabled={cancelling}
           onClick={() => void handleCancel()}
-          className="cursor-pointer active:scale-[0.98]"
+          className="min-h-[40px] cursor-pointer active:scale-[0.98]"
         >
           {cancelling ? "Leaving…" : "Cancel"}
         </Button>

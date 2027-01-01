@@ -24,12 +24,15 @@ import {
   sha256Hex,
   signPublicKey,
   unwrapRoomKeyFromPeer,
+  unwrapSessionKeysFromPeer,
   verifyPublicKey,
   wrapRoomKeyForPeer,
+  wrapSessionKeysForPeer,
   type ChatPayload,
   type EncryptedEnvelope,
   type FileChunkPayload,
   type FileMetaPayload,
+  type KeyResendEnvelope,
 } from "@/lib/ashword/crypto";
 import {
   AshwordHome,
@@ -43,7 +46,7 @@ import {
 } from "@/components/AshwordRoom";
 import { AshwordBurned } from "@/components/AshwordBurned";
 
-type Screen = "home" | "knocking" | "room" | "burned";
+type Screen = "home" | "knocking" | "reconnecting" | "room" | "burned";
 
 interface MemberRow {
   room_id: string;
@@ -90,7 +93,9 @@ export default function Home() {
   const wipingRef = React.useRef(false);
   const roomIdRef = React.useRef<string | null>(null);
   const roomKeyRef = React.useRef<CryptoKey | null>(null);
+  const roomKeyB64Ref = React.useRef<string | null>(null);
   const knockKeyRef = React.useRef<CryptoKey | null>(null);
+  const knockKeyB64Ref = React.useRef<string | null>(null);
   const ecdhPrivateKeyRef = React.useRef<CryptoKey | null>(null);
   const lockedRef = React.useRef(false);
   const openDoorRef = React.useRef(false);
@@ -146,7 +151,9 @@ export default function Home() {
     clearStoredSession();
     roomIdRef.current = null;
     roomKeyRef.current = null;
+    roomKeyB64Ref.current = null;
     knockKeyRef.current = null;
+    knockKeyB64Ref.current = null;
     ecdhPrivateKeyRef.current = null;
 
     const prefersReducedMotion =
@@ -345,7 +352,9 @@ export default function Home() {
     async (params: {
       roomId: string;
       roomKey: CryptoKey;
+      roomKeyB64: string;
       knockKey: CryptoKey;
+      knockKeyB64: string;
       isHost: boolean;
       words: string[] | null;
       expiresAt?: string | null;
@@ -358,7 +367,9 @@ export default function Home() {
 
       roomIdRef.current = params.roomId;
       roomKeyRef.current = params.roomKey;
+      roomKeyB64Ref.current = params.roomKeyB64;
       knockKeyRef.current = params.knockKey;
+      knockKeyB64Ref.current = params.knockKeyB64;
       approvingIdsRef.current.clear();
       setIsHost(params.isHost);
       setWords(params.words);
@@ -562,6 +573,45 @@ export default function Home() {
             // Ignore undecryptable chunks.
           }
         })
+        .on("broadcast", { event: "key_request" }, async ({ payload }) => {
+          const currentRoomId = roomIdRef.current;
+          const currentRoomKeyB64 = roomKeyB64Ref.current;
+          const currentKnockKeyB64 = knockKeyB64Ref.current;
+          if (!currentRoomId || !currentRoomKeyB64 || !currentKnockKeyB64 || !payload) {
+            return;
+          }
+          const req = payload as { requesterId?: string; epk?: string };
+          if (
+            typeof req.requesterId !== "string" ||
+            typeof req.epk !== "string" ||
+            req.requesterId === userIdRef.current
+          ) {
+            return;
+          }
+          try {
+            const { data: member } = await supabase
+              .from("members")
+              .select("status")
+              .eq("room_id", currentRoomId)
+              .eq("user_id", req.requesterId)
+              .maybeSingle();
+
+            if (!member || member.status !== "admitted") return;
+
+            const envelope = await wrapSessionKeysForPeer(
+              currentRoomKeyB64,
+              currentKnockKeyB64,
+              req.epk
+            );
+            await roomChannel.send({
+              type: "broadcast",
+              event: "key_resend",
+              payload: { targetId: req.requesterId, envelope },
+            });
+          } catch {
+            // Ignore malformed key resend requests.
+          }
+        })
         .on("broadcast", { event: "burn" }, () => {
           void wipeToBurned();
         })
@@ -619,46 +669,175 @@ export default function Home() {
     [ensureAnonymousUser, getSupabase, syncRoomMembers, teardownConnections, wipeToBurned]
   );
 
-  // Restore active room membership on tab reload using sessionStorage.
+  // Restore active room membership on tab reload using sessionStorage,
+  // or request a key resend from an online admitted peer if sessionStorage was cleared.
   React.useEffect(() => {
     let active = true;
     async function restore() {
       const stored = loadStoredSession();
-      if (!stored) return;
+      const supabase = getSupabase();
+
+      if (stored) {
+        try {
+          const { userId } = await ensureAnonymousUser();
+          const { data: member } = await supabase
+            .from("members")
+            .select("status")
+            .eq("room_id", stored.roomId)
+            .eq("user_id", userId)
+            .maybeSingle();
+
+          if (!active) return;
+
+          if (!member || member.status !== "admitted") {
+            clearStoredSession();
+            return;
+          }
+
+          const [roomKey, knockKey] = await Promise.all([
+            importRoomKey(stored.roomKeyB64),
+            importKnockKey(stored.knockKeyB64),
+          ]);
+
+          if (!active) return;
+
+          await enterRoom({
+            roomId: stored.roomId,
+            roomKey,
+            roomKeyB64: stored.roomKeyB64,
+            knockKey,
+            knockKeyB64: stored.knockKeyB64,
+            isHost: stored.isHost,
+            words: stored.words ?? null,
+            nickname: stored.nickname,
+          });
+          return;
+        } catch {
+          clearStoredSession();
+        }
+      }
+
+      // No sessionStorage key: check if the current anonymous session is still admitted in an active room.
       try {
-        const { userId } = await ensureAnonymousUser();
-        const supabase = getSupabase();
-        const { data: member } = await supabase
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session?.user || !session.access_token || !active) return;
+
+        const userId = session.user.id;
+        userIdRef.current = userId;
+        await supabase.realtime.setAuth(session.access_token);
+
+        const { data: activeMembers } = await supabase
           .from("members")
-          .select("status")
-          .eq("room_id", stored.roomId)
+          .select("room_id,status")
           .eq("user_id", userId)
+          .eq("status", "admitted")
+          .order("joined_at", { ascending: false })
+          .limit(1);
+
+        if (!active || !activeMembers || activeMembers.length === 0) return;
+
+        const targetRoomId = activeMembers[0].room_id as string;
+        const { data: roomRow } = await supabase
+          .from("rooms")
+          .select("id,host_id,expires_at")
+          .eq("id", targetRoomId)
           .maybeSingle();
 
+        if (!active || !roomRow) return;
+
+        const ecdh = await generateEcdhKeyPair();
         if (!active) return;
 
-        if (!member || member.status !== "admitted") {
-          clearStoredSession();
-          return;
-        }
+        roomIdRef.current = targetRoomId;
+        ecdhPrivateKeyRef.current = ecdh.privateKey;
+        setScreen("reconnecting");
 
-        const [roomKey, knockKey] = await Promise.all([
-          importRoomKey(stored.roomKeyB64),
-          importKnockKey(stored.knockKeyB64),
-        ]);
+        const isRoomHost = roomRow.host_id === userId;
+        let resolved = false;
 
-        if (!active) return;
-
-        await enterRoom({
-          roomId: stored.roomId,
-          roomKey,
-          knockKey,
-          isHost: stored.isHost,
-          words: stored.words ?? null,
-          nickname: stored.nickname,
+        const resendChannel = supabase.channel(`room:${targetRoomId}`, {
+          config: {
+            private: true,
+            broadcast: { self: false, ack: true },
+          },
         });
+
+        const sendKeyRequest = () => {
+          if (resolved || !active) return;
+          void resendChannel.send({
+            type: "broadcast",
+            event: "key_request",
+            payload: { requesterId: userId, epk: ecdh.publicKeyB64 },
+          });
+        };
+
+        resendChannel
+          .on("broadcast", { event: "key_resend" }, async ({ payload }) => {
+            if (resolved || !active || !payload || !ecdhPrivateKeyRef.current) {
+              return;
+            }
+            const msg = payload as {
+              targetId?: string;
+              envelope?: KeyResendEnvelope;
+            };
+            if (msg.targetId !== userId || !msg.envelope) return;
+            try {
+              const keys = await unwrapSessionKeysFromPeer(
+                msg.envelope,
+                ecdhPrivateKeyRef.current
+              );
+              resolved = true;
+              ecdhPrivateKeyRef.current = null;
+              saveStoredSession({
+                roomId: targetRoomId,
+                isHost: isRoomHost,
+                roomKeyB64: keys.roomKeyB64,
+                knockKeyB64: keys.knockKeyB64,
+              });
+              await enterRoom({
+                roomId: targetRoomId,
+                roomKey: keys.roomKey,
+                roomKeyB64: keys.roomKeyB64,
+                knockKey: keys.knockKey,
+                knockKeyB64: keys.knockKeyB64,
+                isHost: isRoomHost,
+                words: null,
+                expiresAt:
+                  typeof roomRow.expires_at === "string"
+                    ? roomRow.expires_at
+                    : null,
+              });
+            } catch {
+              // Ignore malformed key_resend payloads.
+            }
+          })
+          .on("broadcast", { event: "burn" }, () => {
+            void wipeToBurned();
+          })
+          .subscribe((status) => {
+            if (status === "SUBSCRIBED") {
+              sendKeyRequest();
+            }
+          });
+
+        roomChannelRef.current = resendChannel;
+        pollTimerRef.current = setInterval(async () => {
+          if (resolved || !active) return;
+          const { data: stillAlive } = await supabase
+            .from("rooms")
+            .select("id")
+            .eq("id", targetRoomId)
+            .maybeSingle();
+          if (!stillAlive) {
+            await wipeToBurned();
+            return;
+          }
+          sendKeyRequest();
+        }, 2000);
       } catch {
-        clearStoredSession();
+        // Ignore silent restore errors; user stays on Home.
       }
     }
 
@@ -667,7 +846,7 @@ export default function Home() {
       active = false;
       void teardownConnections();
     };
-  }, [enterRoom, ensureAnonymousUser, getSupabase, teardownConnections]);
+  }, [enterRoom, ensureAnonymousUser, getSupabase, teardownConnections, wipeToBurned]);
 
   async function handleCreateRoom(durationHours: RoomDurationHours) {
     setBusy(true);
@@ -692,6 +871,9 @@ export default function Home() {
         expires_at: createdExpiresAt,
       });
       if (roomError) {
+        if (roomError.message.includes("rate_limit_exceeded")) {
+          throw new Error("Too many rooms created. Try again in a few minutes.");
+        }
         throw new Error(roomError.message);
       }
 
@@ -719,7 +901,9 @@ export default function Home() {
       await enterRoom({
         roomId,
         roomKey,
+        roomKeyB64,
         knockKey,
+        knockKeyB64,
         isHost: true,
         words: generatedWords,
         expiresAt: createdExpiresAt,
@@ -744,35 +928,26 @@ export default function Home() {
       const proof = await signPublicKey(knockKey, ecdh.publicKeyB64);
 
       const supabase = getSupabase();
-      await supabase
-        .from("members")
-        .delete()
-        .eq("room_id", roomId)
-        .eq("user_id", userId)
-        .eq("status", "knocking");
+      const { data: knockStatus, error: knockError } = await supabase.rpc(
+        "knock_room",
+        {
+          p_room_id: roomId,
+          p_public_key: ecdh.publicKeyB64,
+          p_proof: proof,
+        }
+      );
 
-      const { error: knockError } = await supabase.from("members").insert({
-        room_id: roomId,
-        user_id: userId,
-        status: "knocking",
-        public_key: ecdh.publicKeyB64,
-        proof,
-      });
-
-      if (knockError) {
-        if (
-          knockError.code === "P0002" ||
-          knockError.code === "23503" ||
-          knockError.message.includes("room_not_found")
-        ) {
-          setErrorMessage("Nothing here.");
+      if (knockError || knockStatus !== "ok") {
+        const reason = String(knockStatus ?? knockError?.message ?? "");
+        if (reason.includes("rate_limited") || reason.includes("rate_limit_exceeded")) {
+          setErrorMessage("Too many attempts. Try again in a few minutes.");
           return;
         }
-        if (knockError.message.includes("room_locked")) {
+        if (reason.includes("room_locked")) {
           setErrorMessage("Room is locked.");
           return;
         }
-        if (knockError.message.includes("room_full")) {
+        if (reason.includes("room_full")) {
           setErrorMessage("Room is full.");
           return;
         }
@@ -820,7 +995,9 @@ export default function Home() {
           await enterRoom({
             roomId,
             roomKey,
+            roomKeyB64,
             knockKey,
+            knockKeyB64,
             isHost: false,
             words: null,
           });
@@ -1151,7 +1328,9 @@ export default function Home() {
     clearStoredSession();
     roomIdRef.current = null;
     roomKeyRef.current = null;
+    roomKeyB64Ref.current = null;
     knockKeyRef.current = null;
+    knockKeyB64Ref.current = null;
     lockedRef.current = false;
     openDoorRef.current = false;
     memberCountRef.current = 0;
@@ -1170,6 +1349,16 @@ export default function Home() {
 
   if (screen === "knocking") {
     return <AshwordKnock onCancel={handleCancelKnock} />;
+  }
+
+  if (screen === "reconnecting") {
+    return (
+      <AshwordKnock
+        title="Reconnecting…"
+        description="Waiting for another member to resend the room key."
+        onCancel={handleLeaveRoom}
+      />
+    );
   }
 
   if (screen === "room") {
