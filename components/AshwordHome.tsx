@@ -512,7 +512,7 @@ export function AshwordHome({
                 ref={knockButtonRef}
                 type="submit"
                 disabled={!canKnock}
-                className="min-h-[42px] px-6 bg-foreground text-background hover:bg-foreground/90 font-medium cursor-pointer active:scale-[0.98] disabled:opacity-40"
+                className="min-h-[42px] px-6 bg-foreground text-background hover:bg-foreground/90 font-medium cursor-pointer active:scale-[0.98] disabled:opacity-75"
               >
                 <span>{busy ? "Working…" : "Knock"}</span>
                 <ArrowRight
@@ -682,7 +682,7 @@ export function AshwordHome({
             {ANONYMITY_TIPS.map((tip) => (
               <div
                 key={tip.tag}
-                className="rounded bg-card/70 border-b-2 border-transparent hover:border-b-primary p-5 space-y-2 transition-colors"
+                className="group relative overflow-hidden rounded bg-card/70 p-5 space-y-2 transition-colors hover:bg-card"
               >
                 <span className="text-[11px] text-primary">{tip.tag}</span>
                 <p className="text-sm font-medium text-foreground">
@@ -691,6 +691,10 @@ export function AshwordHome({
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {tip.body}
                 </p>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-primary origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-200"
+                />
               </div>
             ))}
           </div>
