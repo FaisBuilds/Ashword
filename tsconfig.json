@@ -37,11 +37,7 @@
     "**/*.mts"
   ],
   "exclude": [
-    "design-library",
     "node_modules",
-    "components/sections/hero-section-4.tsx",
-    "components/sections/hero-section-4-header.tsx",
-    "components/sections/hero-section-4-logo-cloud.tsx",
     "components/ui/calendar.tsx",
     "components/ui/command.tsx",
     "components/ui/form.tsx",
