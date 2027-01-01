@@ -28,12 +28,33 @@ export interface WrappedRoomKeyEnvelope {
   ct: string;
 }
 
+export const MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const FILE_CHUNK_BYTES = 64 * 1024;
+
 export interface ChatPayload {
   id: string;
   senderId: string;
   senderName?: string;
   text: string;
   ts: number;
+}
+
+export interface FileMetaPayload {
+  fileId: string;
+  senderId: string;
+  senderName: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  totalChunks: number;
+  sha256: string;
+  ts: number;
+}
+
+export interface FileChunkPayload {
+  fileId: string;
+  index: number;
+  dataB64: string;
 }
 
 export interface StoredSession {
@@ -342,9 +363,9 @@ export async function unwrapRoomKeyFromPeer(
   return { roomKey, roomKeyB64 };
 }
 
-export async function encryptChatPayload(
+export async function encryptJsonPayload<T>(
   roomKey: CryptoKey,
-  payload: ChatPayload
+  payload: T
 ): Promise<EncryptedEnvelope> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encoded = new TextEncoder().encode(JSON.stringify(payload));
@@ -361,17 +382,44 @@ export async function encryptChatPayload(
   };
 }
 
-export async function decryptChatPayload(
+export async function decryptJsonPayload<T>(
   roomKey: CryptoKey,
   envelope: EncryptedEnvelope
-): Promise<ChatPayload> {
+): Promise<T> {
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromBase64(envelope.iv) },
     roomKey,
     fromBase64(envelope.ct)
   );
 
-  return JSON.parse(new TextDecoder().decode(plaintext)) as ChatPayload;
+  return JSON.parse(new TextDecoder().decode(plaintext)) as T;
+}
+
+export async function encryptChatPayload(
+  roomKey: CryptoKey,
+  payload: ChatPayload
+): Promise<EncryptedEnvelope> {
+  return encryptJsonPayload(roomKey, payload);
+}
+
+export async function decryptChatPayload(
+  roomKey: CryptoKey,
+  envelope: EncryptedEnvelope
+): Promise<ChatPayload> {
+  return decryptJsonPayload<ChatPayload>(roomKey, envelope);
+}
+
+export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return toHex(new Uint8Array(digest));
+}
+
+export function encodeBytesToBase64(bytes: Uint8Array): string {
+  return toBase64(bytes);
+}
+
+export function decodeBase64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  return fromBase64(b64);
 }
 
 export function saveStoredSession(session: StoredSession): void {

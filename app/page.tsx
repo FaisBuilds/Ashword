@@ -4,10 +4,16 @@ import * as React from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import {
+  FILE_CHUNK_BYTES,
+  MAX_FILE_BYTES,
   clearStoredSession,
+  decodeBase64ToBytes,
   decryptChatPayload,
+  decryptJsonPayload,
   deriveRoomSecrets,
+  encodeBytesToBase64,
   encryptChatPayload,
+  encryptJsonPayload,
   generateEcdhKeyPair,
   generateFiveWords,
   generateRoomKey,
@@ -15,12 +21,15 @@ import {
   importRoomKey,
   loadStoredSession,
   saveStoredSession,
+  sha256Hex,
   signPublicKey,
   unwrapRoomKeyFromPeer,
   verifyPublicKey,
   wrapRoomKeyForPeer,
   type ChatPayload,
   type EncryptedEnvelope,
+  type FileChunkPayload,
+  type FileMetaPayload,
 } from "@/lib/ashword/crypto";
 import {
   AshwordHome,
@@ -46,6 +55,11 @@ interface MemberRow {
   joined_at: string;
 }
 
+interface IncomingFileAssembly {
+  meta: FileMetaPayload;
+  chunks: Map<number, Uint8Array<ArrayBuffer>>;
+}
+
 export default function Home() {
   const supabaseRef = React.useRef<ReturnType<typeof createClient> | null>(null);
   const getSupabase = React.useCallback(() => {
@@ -68,6 +82,8 @@ export default function Home() {
   const [nickname, setNickname] = React.useState("");
   const [messages, setMessages] = React.useState<RoomMessage[]>([]);
   const [pendingKnocks, setPendingKnocks] = React.useState<PendingKnock[]>([]);
+  const [fileError, setFileError] = React.useState<string | null>(null);
+  const [sendingFile, setSendingFile] = React.useState(false);
 
   const userIdRef = React.useRef<string | null>(null);
   const roomIdRef = React.useRef<string | null>(null);
@@ -78,12 +94,25 @@ export default function Home() {
   const openDoorRef = React.useRef(false);
   const memberCountRef = React.useRef(1);
   const approvingIdsRef = React.useRef<Set<string>>(new Set());
+  const incomingFilesRef = React.useRef<Map<string, IncomingFileAssembly>>(
+    new Map()
+  );
+  const blobUrlsRef = React.useRef<Set<string>>(new Set());
 
   const roomChannelRef = React.useRef<RealtimeChannel | null>(null);
   const dbChannelRef = React.useRef<RealtimeChannel | null>(null);
   const pollTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const clearFileMemory = React.useCallback(() => {
+    for (const url of blobUrlsRef.current) {
+      URL.revokeObjectURL(url);
+    }
+    blobUrlsRef.current.clear();
+    incomingFilesRef.current.clear();
+  }, []);
+
   const teardownConnections = React.useCallback(async () => {
+    clearFileMemory();
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
@@ -104,7 +133,7 @@ export default function Home() {
       await supabase.removeChannel(ch);
     }
     setConnected(false);
-  }, []);
+  }, [clearFileMemory]);
 
   const wipeToBurned = React.useCallback(async () => {
     await teardownConnections();
@@ -126,6 +155,8 @@ export default function Home() {
     setNickname("");
     setMessages([]);
     setPendingKnocks([]);
+    setFileError(null);
+    setSendingFile(false);
     setScreen("burned");
   }, [teardownConnections]);
 
@@ -321,7 +352,66 @@ export default function Home() {
       );
       setMessages([]);
       setPendingKnocks([]);
+      setFileError(null);
+      setSendingFile(false);
       setScreen("room");
+
+      const finalizeReceivedFile = async (assembly: IncomingFileAssembly) => {
+        const { meta, chunks } = assembly;
+        const assembled = new Uint8Array(new ArrayBuffer(meta.size));
+        let offset = 0;
+        for (let i = 0; i < meta.totalChunks; i += 1) {
+          const slice = chunks.get(i);
+          if (!slice || offset + slice.length > meta.size) {
+            incomingFilesRef.current.delete(meta.fileId);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === meta.fileId && m.file
+                  ? { ...m, file: { ...m.file, status: "error" } }
+                  : m
+              )
+            );
+            return;
+          }
+          assembled.set(slice, offset);
+          offset += slice.length;
+        }
+
+        const hash = await sha256Hex(assembled);
+        incomingFilesRef.current.delete(meta.fileId);
+        if (offset !== meta.size || hash !== meta.sha256) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === meta.fileId && m.file
+                ? { ...m, file: { ...m.file, status: "error" } }
+                : m
+            )
+          );
+          return;
+        }
+
+        const blob = new Blob([assembled], {
+          type: meta.mimeType || "application/octet-stream",
+        });
+        const blobUrl = URL.createObjectURL(blob);
+        blobUrlsRef.current.add(blobUrl);
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === meta.fileId && m.file
+              ? {
+                  ...m,
+                  file: {
+                    ...m.file,
+                    receivedChunks: meta.totalChunks,
+                    status: "ready",
+                    blobUrl,
+                  },
+                }
+              : m
+          )
+        );
+      };
 
       const roomChannel = supabase.channel(`room:${params.roomId}`, {
         config: {
@@ -351,6 +441,106 @@ export default function Home() {
             });
           } catch {
             // Ignore malformed or undecryptable frames.
+          }
+        })
+        .on("broadcast", { event: "file_meta" }, async ({ payload }) => {
+          const currentKey = roomKeyRef.current;
+          if (!currentKey || !payload) return;
+          try {
+            const meta = await decryptJsonPayload<FileMetaPayload>(
+              currentKey,
+              payload as EncryptedEnvelope
+            );
+            if (
+              !meta.fileId ||
+              typeof meta.size !== "number" ||
+              meta.size < 0 ||
+              meta.size > MAX_FILE_BYTES ||
+              meta.totalChunks < 0 ||
+              meta.totalChunks > Math.ceil(MAX_FILE_BYTES / FILE_CHUNK_BYTES)
+            ) {
+              return;
+            }
+
+            const assembly: IncomingFileAssembly = {
+              meta,
+              chunks: new Map(),
+            };
+            incomingFilesRef.current.set(meta.fileId, assembly);
+
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === meta.fileId)) return prev;
+              return [
+                ...prev,
+                {
+                  id: meta.fileId,
+                  senderId: meta.senderId,
+                  senderName: meta.senderName,
+                  text: "",
+                  ts: meta.ts,
+                  mine: meta.senderId === userIdRef.current,
+                  file: {
+                    fileId: meta.fileId,
+                    name: meta.name,
+                    mimeType: meta.mimeType,
+                    size: meta.size,
+                    receivedChunks: 0,
+                    totalChunks: meta.totalChunks,
+                    status: "transferring",
+                  },
+                },
+              ];
+            });
+
+            if (meta.totalChunks === 0) {
+              await finalizeReceivedFile(assembly);
+            }
+          } catch {
+            // Ignore undecryptable file metadata.
+          }
+        })
+        .on("broadcast", { event: "file_chunk" }, async ({ payload }) => {
+          const currentKey = roomKeyRef.current;
+          if (!currentKey || !payload) return;
+          try {
+            const chunk = await decryptJsonPayload<FileChunkPayload>(
+              currentKey,
+              payload as EncryptedEnvelope
+            );
+            const assembly = incomingFilesRef.current.get(chunk.fileId);
+            if (!assembly) return;
+            if (
+              chunk.index < 0 ||
+              chunk.index >= assembly.meta.totalChunks ||
+              assembly.chunks.has(chunk.index)
+            ) {
+              return;
+            }
+
+            const bytes = decodeBase64ToBytes(chunk.dataB64);
+            if (bytes.length > FILE_CHUNK_BYTES) return;
+            assembly.chunks.set(chunk.index, bytes);
+
+            const receivedCount = assembly.chunks.size;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === chunk.fileId && m.file
+                  ? {
+                      ...m,
+                      file: {
+                        ...m.file,
+                        receivedChunks: receivedCount,
+                      },
+                    }
+                  : m
+              )
+            );
+
+            if (receivedCount === assembly.meta.totalChunks) {
+              await finalizeReceivedFile(assembly);
+            }
+          } catch {
+            // Ignore undecryptable chunks.
           }
         })
         .on("broadcast", { event: "burn" }, () => {
@@ -770,6 +960,141 @@ export default function Home() {
     }
   }
 
+  async function handleSendFile(file: File) {
+    setFileError(null);
+
+    if (file.size > MAX_FILE_BYTES) {
+      setFileError("File exceeds the 2 MB limit. Nothing was sent.");
+      return;
+    }
+
+    const roomKey = roomKeyRef.current;
+    const channel = roomChannelRef.current;
+    const userId = userIdRef.current;
+    if (!roomKey || !channel || !userId) return;
+
+    setSendingFile(true);
+    try {
+      const arrayBuf = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+      const totalChunks = Math.ceil(bytes.length / FILE_CHUNK_BYTES);
+      const fileId = crypto.randomUUID();
+      const ts = Date.now();
+      const senderName =
+        nickname.trim() || (isHost ? "host" : `peer-${userId.slice(0, 4)}`);
+      const sha256 = await sha256Hex(bytes);
+
+      const meta: FileMetaPayload = {
+        fileId,
+        senderId: userId,
+        senderName,
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        size: bytes.length,
+        totalChunks,
+        sha256,
+        ts,
+      };
+
+      const localBlobUrl = URL.createObjectURL(
+        new Blob([bytes], { type: meta.mimeType })
+      );
+      blobUrlsRef.current.add(localBlobUrl);
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: fileId,
+          senderId: userId,
+          senderName,
+          text: "",
+          ts,
+          mine: true,
+          file: {
+            fileId,
+            name: meta.name,
+            mimeType: meta.mimeType,
+            size: meta.size,
+            receivedChunks: 0,
+            totalChunks,
+            status: "transferring",
+            blobUrl: localBlobUrl,
+          },
+        },
+      ]);
+
+      const metaEnvelope = await encryptJsonPayload(roomKey, meta);
+      const metaRes = await channel.send({
+        type: "broadcast",
+        event: "file_meta",
+        payload: metaEnvelope,
+      });
+      if (metaRes !== "ok") {
+        throw new Error("Could not send file metadata.");
+      }
+
+      for (let i = 0; i < totalChunks; i += 1) {
+        const chunkStartedAt = Date.now();
+        const slice = bytes.subarray(
+          i * FILE_CHUNK_BYTES,
+          Math.min(bytes.length, (i + 1) * FILE_CHUNK_BYTES)
+        );
+        const chunkPayload: FileChunkPayload = {
+          fileId,
+          index: i,
+          dataB64: encodeBytesToBase64(slice),
+        };
+        const chunkEnvelope = await encryptJsonPayload(roomKey, chunkPayload);
+        const chunkRes = await channel.send({
+          type: "broadcast",
+          event: "file_chunk",
+          payload: chunkEnvelope,
+        });
+        if (chunkRes !== "ok") {
+          throw new Error("File transfer interrupted.");
+        }
+
+        const sentCount = i + 1;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === fileId && m.file
+              ? { ...m, file: { ...m.file, receivedChunks: sentCount } }
+              : m
+          )
+        );
+
+        // Pace multi-chunk transfers gently so 10-person rooms stay safely under 100 msg/s.
+        if (sentCount < totalChunks) {
+          const elapsed = Date.now() - chunkStartedAt;
+          if (elapsed < 120) {
+            await new Promise((r) => setTimeout(r, 120 - elapsed));
+          }
+        }
+      }
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === fileId && m.file
+            ? {
+                ...m,
+                file: {
+                  ...m.file,
+                  receivedChunks: totalChunks,
+                  status: "ready",
+                },
+              }
+            : m
+        )
+      );
+    } catch (err) {
+      setFileError(
+        err instanceof Error ? err.message : "Could not send file."
+      );
+    } finally {
+      setSendingFile(false);
+    }
+  }
+
   async function handleBurnRoom() {
     const roomId = roomIdRef.current;
     const channel = roomChannelRef.current;
@@ -819,6 +1144,8 @@ export default function Home() {
     setNickname("");
     setMessages([]);
     setPendingKnocks([]);
+    setFileError(null);
+    setSendingFile(false);
     setScreen("home");
   }
 
@@ -839,10 +1166,13 @@ export default function Home() {
         nickname={nickname}
         messages={messages}
         pendingKnocks={pendingKnocks}
+        fileError={fileError}
+        sendingFile={sendingFile}
         onChangeNickname={handleChangeNickname}
         onToggleLocked={handleToggleLocked}
         onToggleOpenDoor={handleToggleOpenDoor}
         onSendMessage={handleSendMessage}
+        onSendFile={handleSendFile}
         onApproveKnock={handleApproveKnock}
         onRejectKnock={handleRejectKnock}
         onBurnRoom={handleBurnRoom}

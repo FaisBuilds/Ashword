@@ -3,6 +3,18 @@
 import * as React from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
+import { MAX_FILE_BYTES } from "@/lib/ashword/crypto";
+
+export interface RoomFileAttachment {
+  fileId: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  receivedChunks: number;
+  totalChunks: number;
+  status: "transferring" | "ready" | "error";
+  blobUrl?: string;
+}
 
 export interface RoomMessage {
   id: string;
@@ -11,6 +23,7 @@ export interface RoomMessage {
   text: string;
   ts: number;
   mine: boolean;
+  file?: RoomFileAttachment;
 }
 
 export interface PendingKnock {
@@ -30,10 +43,13 @@ export interface AshwordRoomProps {
   nickname: string;
   messages: RoomMessage[];
   pendingKnocks: PendingKnock[];
+  fileError: string | null;
+  sendingFile: boolean;
   onChangeNickname: (next: string) => void;
   onToggleLocked: (next: boolean) => Promise<void>;
   onToggleOpenDoor: (next: boolean) => Promise<void>;
   onSendMessage: (text: string) => Promise<void>;
+  onSendFile: (file: File) => Promise<void>;
   onApproveKnock: (knock: PendingKnock) => Promise<void>;
   onRejectKnock: (knock: PendingKnock) => Promise<void>;
   onBurnRoom: () => Promise<void>;
@@ -54,6 +70,12 @@ function formatCountdown(remainingMs: number): string {
     .join(":");
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function AshwordRoom({
   words,
   isHost,
@@ -65,10 +87,13 @@ export function AshwordRoom({
   nickname,
   messages,
   pendingKnocks,
+  fileError,
+  sendingFile,
   onChangeNickname,
   onToggleLocked,
   onToggleOpenDoor,
   onSendMessage,
+  onSendFile,
   onApproveKnock,
   onRejectKnock,
   onBurnRoom,
@@ -85,8 +110,11 @@ export function AshwordRoom({
   const [copied, setCopied] = React.useState(false);
   const [busyKnockId, setBusyKnockId] = React.useState<string | null>(null);
   const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
+  const [draggingFile, setDraggingFile] = React.useState(false);
 
   const bottomRef = React.useRef<HTMLDivElement | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = React.useRef(0);
   const burnFillRef = React.useRef<HTMLSpanElement | null>(null);
   const burnRafRef = React.useRef<number | null>(null);
   const burnStartRef = React.useRef<number | null>(null);
@@ -197,6 +225,43 @@ export function AshwordRoom({
     }
   }
 
+  async function handleFileSelection(file: File | undefined) {
+    if (!file || !connected || sendingFile) return;
+    await onSendFile(file);
+  }
+
+  function handleDragEnter(e: React.DragEvent<HTMLElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setDraggingFile(true);
+  }
+
+  function handleDragOver(e: React.DragEvent<HTMLElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function handleDragLeave(e: React.DragEvent<HTMLElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setDraggingFile(false);
+    }
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setDraggingFile(false);
+    const dropped = e.dataTransfer.files?.[0];
+    if (dropped) {
+      void handleFileSelection(dropped);
+    }
+  }
+
   async function handleCopyWords() {
     if (!words) return;
     try {
@@ -248,7 +313,25 @@ export function AshwordRoom({
   }
 
   return (
-    <main className="min-h-[100dvh] bg-background text-foreground flex flex-col">
+    <main
+      data-testid="room-dropzone"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="relative min-h-[100dvh] bg-background text-foreground flex flex-col"
+    >
+      {draggingFile ? (
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed inset-4 z-40 flex items-center justify-center rounded border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs"
+        >
+          <p className="text-sm text-foreground">
+            Drop file to encrypt and send (max {formatFileSize(MAX_FILE_BYTES)})
+          </p>
+        </div>
+      ) : null}
+
       <header className="border-b border-border px-6 py-4 sm:px-10">
         <div className="mx-auto w-full max-w-3xl flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -468,14 +551,15 @@ export function AshwordRoom({
         >
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground pt-8">
-              Messages live in memory only. Reloading clears them; burning ends
-              the room for everyone.
+              Messages and files live in memory only. Drop a file (max 2 MB) or
+              write below. Reloading clears them; burning ends the room for
+              everyone.
             </p>
           ) : (
             messages.map((msg) => (
               <div
                 key={msg.id}
-                data-testid="chat-message"
+                data-testid={msg.file ? "file-message" : "chat-message"}
                 className="flex flex-col gap-1 border-l-2 pl-3 py-0.5"
                 style={{
                   borderColor: msg.mine ? "var(--primary)" : "var(--border)",
@@ -490,9 +574,40 @@ export function AshwordRoom({
                     })}
                   </span>
                 </div>
-                <p className="text-sm text-foreground whitespace-pre-wrap break-words">
-                  {msg.text}
-                </p>
+                {msg.file ? (
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-card px-3 py-2 text-xs">
+                    <div className="min-w-0">
+                      <p
+                        data-testid="file-name"
+                        className="truncate text-foreground font-medium"
+                      >
+                        {msg.file.name}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {formatFileSize(msg.file.size)}
+                        {msg.file.status === "transferring"
+                          ? ` · ${msg.mine ? "Sending" : "Receiving"} ${msg.file.receivedChunks}/${Math.max(1, msg.file.totalChunks)}`
+                          : msg.file.status === "error"
+                            ? " · Integrity check failed"
+                            : " · Encrypted"}
+                      </p>
+                    </div>
+                    {msg.file.status === "ready" && msg.file.blobUrl ? (
+                      <a
+                        href={msg.file.blobUrl}
+                        download={msg.file.name}
+                        data-testid="file-download"
+                        className="inline-flex h-7 items-center rounded border border-border bg-secondary px-2.5 text-xs text-foreground hover:border-primary transition-colors"
+                      >
+                        Download
+                      </a>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-sm text-foreground whitespace-pre-wrap break-words">
+                    {msg.text}
+                  </p>
+                )}
               </div>
             ))
           )}
@@ -504,48 +619,82 @@ export function AshwordRoom({
         onSubmit={handleSend}
         className="border-t border-border px-6 py-4 sm:px-10"
       >
-        <div className="mx-auto w-full max-w-3xl flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="flex items-center gap-2 sm:w-36 shrink-0">
-            <label htmlFor="ashword-nickname" className="sr-only">
-              Nickname
-            </label>
-            <input
-              id="ashword-nickname"
-              data-testid="nickname-input"
-              type="text"
-              maxLength={24}
-              autoComplete="off"
-              value={nickname}
-              onChange={(e) => onChangeNickname(e.target.value)}
-              placeholder="name"
-              className="w-full bg-transparent border border-border rounded px-2.5 py-2 text-xs text-muted-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:text-foreground focus:outline-none"
-            />
-          </div>
-          <div className="flex flex-1 items-center gap-3">
-            <label htmlFor="ashword-message" className="sr-only">
-              Message
-            </label>
-            <input
-              id="ashword-message"
-              data-testid="message-input"
-              type="text"
-              autoComplete="off"
-              disabled={!connected || sending}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={
-                connected ? "Write an encrypted message…" : "Connecting…"
-              }
-              className="flex-1 bg-transparent border border-border rounded px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-            />
-            <Button
-              type="submit"
-              disabled={!connected || sending || draft.trim().length === 0}
-              data-testid="send-button"
-              className="cursor-pointer active:scale-[0.98]"
+        <div className="mx-auto w-full max-w-3xl space-y-2">
+          {fileError ? (
+            <p
+              role="alert"
+              data-testid="file-error"
+              className="text-xs text-primary"
             >
-              Send
-            </Button>
+              {fileError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="flex items-center gap-2 sm:w-36 shrink-0">
+              <label htmlFor="ashword-nickname" className="sr-only">
+                Nickname
+              </label>
+              <input
+                id="ashword-nickname"
+                data-testid="nickname-input"
+                type="text"
+                maxLength={24}
+                autoComplete="off"
+                value={nickname}
+                onChange={(e) => onChangeNickname(e.target.value)}
+                placeholder="name"
+                className="w-full bg-transparent border border-border rounded px-2.5 py-2 text-xs text-muted-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:text-foreground focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-1 items-center gap-2">
+              <input
+                ref={fileInputRef}
+                data-testid="file-input"
+                type="file"
+                className="sr-only"
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0];
+                  e.target.value = "";
+                  void handleFileSelection(chosen);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!connected || sendingFile}
+                data-testid="file-button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-9 cursor-pointer active:scale-[0.98]"
+              >
+                {sendingFile ? "Sending…" : "File"}
+              </Button>
+              <label htmlFor="ashword-message" className="sr-only">
+                Message
+              </label>
+              <input
+                id="ashword-message"
+                data-testid="message-input"
+                type="text"
+                autoComplete="off"
+                disabled={!connected || sending}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={
+                  connected ? "Write an encrypted message…" : "Connecting…"
+                }
+                className="flex-1 bg-transparent border border-border rounded px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              />
+              <Button
+                type="submit"
+                disabled={!connected || sending || draft.trim().length === 0}
+                data-testid="send-button"
+                className="cursor-pointer active:scale-[0.98]"
+              >
+                Send
+              </Button>
+            </div>
           </div>
         </div>
       </form>
