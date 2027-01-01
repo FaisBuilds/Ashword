@@ -209,6 +209,146 @@ test.describe("Data access & RLS isolation", () => {
       expect(rejectedSub.status).not.toBe("SUBSCRIBED");
       await guest.client.removeChannel(rejectedSub.channel);
 
+      // Feature 2 API enforcement: Lock blocks knocks, non-hosts can't toggle lock/open_door, and 11th person is blocked.
+      const { error: lockErr } = await host.client
+        .from("rooms")
+        .update({ locked: true })
+        .eq("id", roomId);
+      expect(lockErr).toBeNull();
+
+      const { error: lockedKnockErr } = await outsider.client
+        .from("members")
+        .insert({
+          room_id: roomId,
+          user_id: outsider.userId,
+          status: "knocking",
+          public_key: "locked-out-pub",
+          proof: "locked-out-proof",
+        });
+      expect(lockedKnockErr).not.toBeNull();
+      expect(lockedKnockErr?.message).toContain("room_locked");
+
+      const lockedOutSub = await subscribeWithTimeout(
+        outsider.client,
+        `room:${roomId}`
+      );
+      expect(lockedOutSub.status).not.toBe("SUBSCRIBED");
+      await outsider.client.removeChannel(lockedOutSub.channel);
+
+      // Unlock and fill room up to 10 admitted members (host + guest + outsider + 7 more),
+      // plus 1 extra user (11th) who knocks concurrently before slot 10 is filled.
+      const { error: unlockErr } = await host.client
+        .from("rooms")
+        .update({ locked: false })
+        .eq("id", roomId);
+      expect(unlockErr).toBeNull();
+
+      const extraUsers = await Promise.all(
+        Array.from({ length: 8 }, () => createAnonUserClient())
+      );
+
+      try {
+        // Admit guest, outsider, and first 6 extraUsers (total = 9 admitted).
+        const firstEightGuests = [guest, outsider, ...extraUsers.slice(0, 6)];
+        for (const u of firstEightGuests) {
+          const { error: kErr } = await u.client.from("members").insert({
+            room_id: roomId,
+            user_id: u.userId,
+            status: "knocking",
+            public_key: `pub-${u.userId}`,
+            proof: `proof-${u.userId}`,
+          });
+          expect(kErr).toBeNull();
+
+          const { error: aErr } = await host.client
+            .from("members")
+            .update({
+              status: "admitted",
+              encrypted_room_key: `wrapped-${u.userId}`,
+            })
+            .eq("room_id", roomId)
+            .eq("user_id", u.userId)
+            .eq("status", "knocking");
+          expect(aErr).toBeNull();
+        }
+
+        // Non-host admitted member cannot toggle locked or open_door via API.
+        const { data: nonHostToggle } = await guest.client
+          .from("rooms")
+          .update({ locked: true, open_door: true })
+          .eq("id", roomId)
+          .select();
+        expect(nonHostToggle).toEqual([]);
+
+        // Both user #10 and user #11 knock while room has 9 admitted members.
+        const user10 = extraUsers[6];
+        const user11 = extraUsers[7];
+        for (const u of [user10, user11]) {
+          const { error: kErr } = await u.client.from("members").insert({
+            room_id: roomId,
+            user_id: u.userId,
+            status: "knocking",
+            public_key: `pub-${u.userId}`,
+            proof: `proof-${u.userId}`,
+          });
+          expect(kErr).toBeNull();
+        }
+
+        // Non-host admitted member (guest) CAN admit user #10 (bringing room to 10/10).
+        const { error: admit10Err } = await guest.client
+          .from("members")
+          .update({
+            status: "admitted",
+            encrypted_room_key: `wrapped-${user10.userId}`,
+          })
+          .eq("room_id", roomId)
+          .eq("user_id", user10.userId)
+          .eq("status", "knocking");
+        expect(admit10Err).toBeNull();
+
+        // Attempting to admit the 11th user (already knocking) fails in DB with room_full.
+        const { error: admit11Err } = await host.client
+          .from("members")
+          .update({
+            status: "admitted",
+            encrypted_room_key: `wrapped-${user11.userId}`,
+          })
+          .eq("room_id", roomId)
+          .eq("user_id", user11.userId)
+          .eq("status", "knocking");
+        expect(admit11Err).not.toBeNull();
+        expect(admit11Err?.message).toContain("room_full");
+
+        // 11th user still cannot subscribe to private room channel.
+        const eleventhSub = await subscribeWithTimeout(
+          user11.client,
+          `room:${roomId}`
+        );
+        expect(eleventhSub.status).not.toBe("SUBSCRIBED");
+        await user11.client.removeChannel(eleventhSub.channel);
+
+        // If 11th user withdraws knock and tries to insert a new knock at 10/10, INSERT fails with room_full.
+        await user11.client
+          .from("members")
+          .delete()
+          .eq("room_id", roomId)
+          .eq("user_id", user11.userId);
+
+        const { error: knock11FullErr } = await user11.client
+          .from("members")
+          .insert({
+            room_id: roomId,
+            user_id: user11.userId,
+            status: "knocking",
+            public_key: `pub-${user11.userId}`,
+            proof: `proof-${user11.userId}`,
+          });
+        expect(knock11FullErr).not.toBeNull();
+        expect(knock11FullErr?.message).toContain("room_full");
+      } finally {
+        await Promise.all(extraUsers.map((u) => u.client.realtime.disconnect()));
+      }
+
       await host.client.removeChannel(hostSub.channel);
     } finally {
       await host.client.from("rooms").delete().eq("id", roomId);

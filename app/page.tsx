@@ -59,6 +59,9 @@ export default function Home() {
   const [isHost, setIsHost] = React.useState(false);
   const [connected, setConnected] = React.useState(false);
   const [memberCount, setMemberCount] = React.useState(1);
+  const [locked, setLocked] = React.useState(false);
+  const [openDoor, setOpenDoor] = React.useState(false);
+  const [nickname, setNickname] = React.useState("");
   const [messages, setMessages] = React.useState<RoomMessage[]>([]);
   const [pendingKnocks, setPendingKnocks] = React.useState<PendingKnock[]>([]);
 
@@ -67,6 +70,10 @@ export default function Home() {
   const roomKeyRef = React.useRef<CryptoKey | null>(null);
   const knockKeyRef = React.useRef<CryptoKey | null>(null);
   const ecdhPrivateKeyRef = React.useRef<CryptoKey | null>(null);
+  const lockedRef = React.useRef(false);
+  const openDoorRef = React.useRef(false);
+  const memberCountRef = React.useRef(1);
+  const approvingIdsRef = React.useRef<Set<string>>(new Set());
 
   const roomChannelRef = React.useRef<RealtimeChannel | null>(null);
   const dbChannelRef = React.useRef<RealtimeChannel | null>(null);
@@ -102,9 +109,16 @@ export default function Home() {
     roomKeyRef.current = null;
     knockKeyRef.current = null;
     ecdhPrivateKeyRef.current = null;
+    lockedRef.current = false;
+    openDoorRef.current = false;
+    memberCountRef.current = 0;
+    approvingIdsRef.current.clear();
     setWords(null);
     setIsHost(false);
     setMemberCount(0);
+    setLocked(false);
+    setOpenDoor(false);
+    setNickname("");
     setMessages([]);
     setPendingKnocks([]);
     setScreen("burned");
@@ -141,6 +155,41 @@ export default function Home() {
     };
   }, [getSupabase]);
 
+  const approveKnockInternal = React.useCallback(
+    async (roomId: string, knock: PendingKnock): Promise<boolean> => {
+      const roomKey = roomKeyRef.current;
+      const knockKey = knockKeyRef.current;
+      if (!roomKey || !knockKey) return false;
+      if (lockedRef.current || memberCountRef.current >= 10) return false;
+      if (approvingIdsRef.current.has(knock.userId)) return false;
+
+      approvingIdsRef.current.add(knock.userId);
+      try {
+        const encryptedRoomKey = await wrapRoomKeyForPeer(
+          roomKey,
+          knock.publicKey,
+          knockKey
+        );
+
+        const supabase = getSupabase();
+        const { error } = await supabase
+          .from("members")
+          .update({
+            status: "admitted",
+            encrypted_room_key: encryptedRoomKey,
+          })
+          .eq("room_id", roomId)
+          .eq("user_id", knock.userId)
+          .eq("status", "knocking");
+
+        return !error;
+      } finally {
+        approvingIdsRef.current.delete(knock.userId);
+      }
+    },
+    [getSupabase]
+  );
+
   const syncRoomMembers = React.useCallback(async (roomId: string) => {
     const supabase = getSupabase();
     const knockKey = knockKeyRef.current;
@@ -148,7 +197,7 @@ export default function Home() {
 
     const { data: roomRow } = await supabase
       .from("rooms")
-      .select("id")
+      .select("id,locked,open_door")
       .eq("id", roomId)
       .maybeSingle();
 
@@ -156,6 +205,13 @@ export default function Home() {
       await wipeToBurned();
       return;
     }
+
+    const nextLocked = Boolean(roomRow.locked);
+    const nextOpenDoor = Boolean(roomRow.open_door);
+    lockedRef.current = nextLocked;
+    openDoorRef.current = nextOpenDoor;
+    setLocked(nextLocked);
+    setOpenDoor(nextOpenDoor);
 
     const { data: rows } = await supabase
       .from("members")
@@ -166,6 +222,7 @@ export default function Home() {
     const typedRows = rows as MemberRow[];
 
     const admitted = typedRows.filter((r) => r.status === "admitted");
+    memberCountRef.current = admitted.length;
     setMemberCount(admitted.length);
 
     const knocking = typedRows.filter((r) => r.status === "knocking");
@@ -180,8 +237,43 @@ export default function Home() {
         });
       }
     }
+
+    if (nextOpenDoor && !nextLocked && admitted.length < 10 && verified.length > 0) {
+      const slotsLeft = 10 - admitted.length;
+      const toAutoApprove = verified.slice(0, slotsLeft);
+      let approvedAny = false;
+      for (const knock of toAutoApprove) {
+        const ok = await approveKnockInternal(roomId, knock);
+        if (ok) approvedAny = true;
+      }
+      if (approvedAny) {
+        const { data: refreshed } = await supabase
+          .from("members")
+          .select("room_id,user_id,status,public_key,proof,encrypted_room_key,joined_at")
+          .eq("room_id", roomId);
+        if (refreshed) {
+          const refreshedRows = refreshed as MemberRow[];
+          const refreshedAdmitted = refreshedRows.filter((r) => r.status === "admitted");
+          memberCountRef.current = refreshedAdmitted.length;
+          setMemberCount(refreshedAdmitted.length);
+          const remainingKnocks: PendingKnock[] = [];
+          for (const row of refreshedRows.filter((r) => r.status === "knocking")) {
+            if (await verifyPublicKey(knockKey, row.public_key, row.proof)) {
+              remainingKnocks.push({
+                userId: row.user_id,
+                publicKey: row.public_key,
+                joinedAt: row.joined_at,
+              });
+            }
+          }
+          setPendingKnocks(remainingKnocks);
+          return;
+        }
+      }
+    }
+
     setPendingKnocks(verified);
-  }, [getSupabase, wipeToBurned]);
+  }, [approveKnockInternal, getSupabase, wipeToBurned]);
 
   const enterRoom = React.useCallback(
     async (params: {
@@ -190,17 +282,23 @@ export default function Home() {
       knockKey: CryptoKey;
       isHost: boolean;
       words: string[] | null;
+      nickname?: string;
     }) => {
       await teardownConnections();
       const supabase = getSupabase();
-      const { accessToken } = await ensureAnonymousUser();
+      const { userId, accessToken } = await ensureAnonymousUser();
       await supabase.realtime.setAuth(accessToken);
 
       roomIdRef.current = params.roomId;
       roomKeyRef.current = params.roomKey;
       knockKeyRef.current = params.knockKey;
+      approvingIdsRef.current.clear();
       setIsHost(params.isHost);
       setWords(params.words);
+      setNickname(
+        params.nickname ??
+          (params.isHost ? "host" : `peer-${userId.slice(0, 4)}`)
+      );
       setMessages([]);
       setPendingKnocks([]);
       setScreen("room");
@@ -265,13 +363,17 @@ export default function Home() {
         .on(
           "postgres_changes",
           {
-            event: "DELETE",
+            event: "*",
             schema: "public",
             table: "rooms",
             filter: `id=eq.${params.roomId}`,
           },
-          () => {
-            void wipeToBurned();
+          (payload) => {
+            if (payload.eventType === "DELETE") {
+              void wipeToBurned();
+            } else {
+              void syncRoomMembers(params.roomId);
+            }
           }
         )
         .subscribe();
@@ -324,6 +426,7 @@ export default function Home() {
           knockKey,
           isHost: stored.isHost,
           words: stored.words ?? null,
+          nickname: stored.nickname,
         });
       } catch {
         clearStoredSession();
@@ -543,28 +646,64 @@ export default function Home() {
 
   async function handleApproveKnock(knock: PendingKnock) {
     const roomId = roomIdRef.current;
-    const roomKey = roomKeyRef.current;
-    const knockKey = knockKeyRef.current;
-    if (!roomId || !roomKey || !knockKey) return;
+    if (!roomId) return;
 
-    const encryptedRoomKey = await wrapRoomKeyForPeer(
-      roomKey,
-      knock.publicKey,
-      knockKey
-    );
+    const ok = await approveKnockInternal(roomId, knock);
+    if (ok) {
+      await syncRoomMembers(roomId);
+    }
+  }
+
+  async function handleToggleLocked(next: boolean) {
+    const roomId = roomIdRef.current;
+    if (!roomId || !isHost) return;
 
     const supabase = getSupabase();
+    const updateFields = next
+      ? { locked: true, open_door: false }
+      : { locked: false };
+
     const { error } = await supabase
-      .from("members")
-      .update({
-        status: "admitted",
-        encrypted_room_key: encryptedRoomKey,
-      })
-      .eq("room_id", roomId)
-      .eq("user_id", knock.userId);
+      .from("rooms")
+      .update(updateFields)
+      .eq("id", roomId);
+
+    if (!error) {
+      if (next) {
+        await supabase
+          .from("members")
+          .delete()
+          .eq("room_id", roomId)
+          .eq("status", "knocking");
+      }
+      await syncRoomMembers(roomId);
+    }
+  }
+
+  async function handleToggleOpenDoor(next: boolean) {
+    const roomId = roomIdRef.current;
+    if (!roomId || !isHost) return;
+
+    const supabase = getSupabase();
+    const updateFields = next
+      ? { open_door: true, locked: false }
+      : { open_door: false };
+
+    const { error } = await supabase
+      .from("rooms")
+      .update(updateFields)
+      .eq("id", roomId);
 
     if (!error) {
       await syncRoomMembers(roomId);
+    }
+  }
+
+  function handleChangeNickname(next: string) {
+    setNickname(next);
+    const stored = loadStoredSession();
+    if (stored) {
+      saveStoredSession({ ...stored, nickname: next });
     }
   }
 
@@ -591,6 +730,7 @@ export default function Home() {
     const payload: ChatPayload = {
       id: crypto.randomUUID(),
       senderId: userId,
+      senderName: nickname.trim() || (isHost ? "host" : `peer-${userId.slice(0, 4)}`),
       text,
       ts: Date.now(),
     };
@@ -645,7 +785,14 @@ export default function Home() {
     roomIdRef.current = null;
     roomKeyRef.current = null;
     knockKeyRef.current = null;
+    lockedRef.current = false;
+    openDoorRef.current = false;
+    memberCountRef.current = 0;
+    approvingIdsRef.current.clear();
     setWords(null);
+    setLocked(false);
+    setOpenDoor(false);
+    setNickname("");
     setMessages([]);
     setPendingKnocks([]);
     setScreen("home");
@@ -662,8 +809,14 @@ export default function Home() {
         isHost={isHost}
         connected={connected}
         memberCount={memberCount}
+        locked={locked}
+        openDoor={openDoor}
+        nickname={nickname}
         messages={messages}
         pendingKnocks={pendingKnocks}
+        onChangeNickname={handleChangeNickname}
+        onToggleLocked={handleToggleLocked}
+        onToggleOpenDoor={handleToggleOpenDoor}
         onSendMessage={handleSendMessage}
         onApproveKnock={handleApproveKnock}
         onRejectKnock={handleRejectKnock}

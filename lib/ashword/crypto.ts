@@ -31,6 +31,7 @@ export interface WrappedRoomKeyEnvelope {
 export interface ChatPayload {
   id: string;
   senderId: string;
+  senderName?: string;
   text: string;
   ts: number;
 }
@@ -41,6 +42,7 @@ export interface StoredSession {
   roomKeyB64: string;
   knockKeyB64: string;
   words?: string[];
+  nickname?: string;
 }
 
 function toBase64(bytes: Uint8Array): string {
