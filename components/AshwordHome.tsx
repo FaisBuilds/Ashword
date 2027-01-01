@@ -3,6 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
+import { WORDLIST, WORD_SET } from "@/lib/ashword/wordlist";
 
 export type RoomDurationHours = 1 | 6 | 24;
 
@@ -14,6 +15,21 @@ export interface AshwordHomeProps {
 }
 
 const DURATION_OPTIONS: readonly RoomDurationHours[] = [1, 6, 24];
+const MAX_SUGGESTIONS = 6;
+
+function findPrefixMatches(raw: string): string[] {
+  const prefix = raw.trim().toLowerCase();
+  if (!prefix) return [];
+  const matches: string[] = [];
+  for (let i = 0; i < WORDLIST.length; i += 1) {
+    const candidate = WORDLIST[i];
+    if (candidate.startsWith(prefix)) {
+      matches.push(candidate);
+      if (matches.length >= MAX_SUGGESTIONS) break;
+    }
+  }
+  return matches;
+}
 
 export function AshwordHome({
   onCreateRoom,
@@ -22,11 +38,66 @@ export function AshwordHome({
   errorMessage,
 }: AshwordHomeProps) {
   const [words, setWords] = React.useState<string[]>(["", "", "", "", ""]);
+  const [touched, setTouched] = React.useState<boolean[]>([
+    false,
+    false,
+    false,
+    false,
+    false,
+  ]);
+  const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
+  const [highlightedIdx, setHighlightedIdx] = React.useState<number>(0);
   const [durationHours, setDurationHours] =
     React.useState<RoomDurationHours>(6);
+
   const inputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+  const knockButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
   const canKnock = words.every((w) => w.trim().length > 0) && !busy;
+
+  const activeSuggestions = React.useMemo(() => {
+    if (activeIndex === null) return [];
+    const current = words[activeIndex].trim().toLowerCase();
+    if (!current) return [];
+    const matches = findPrefixMatches(current);
+    if (matches.length === 1 && matches[0] === current) return [];
+    return matches;
+  }, [activeIndex, words]);
+
+  const unknownFlags = React.useMemo(() => {
+    return words.map((raw, idx) => {
+      const normalized = raw.trim().toLowerCase();
+      if (!normalized) return false;
+      if (WORD_SET.has(normalized)) return false;
+      // Mark immediately if no wordlist entry even starts with what they typed,
+      // or once they blur/leave the blank with a non-matching word.
+      const hasPrefixMatch = findPrefixMatches(normalized).length > 0;
+      return !hasPrefixMatch || (touched[idx] && activeIndex !== idx);
+    });
+  }, [activeIndex, touched, words]);
+
+  const hasUnknownWords = unknownFlags.some(Boolean);
+
+  function selectSuggestion(index: number, chosenWord: string) {
+    setWords((prev) => {
+      const next = [...prev];
+      next[index] = chosenWord;
+      return next;
+    });
+    setTouched((prev) => {
+      const next = [...prev];
+      next[index] = true;
+      return next;
+    });
+    setHighlightedIdx(0);
+    if (index < 4) {
+      setActiveIndex(index + 1);
+      inputRefs.current[index + 1]?.focus();
+    } else {
+      setActiveIndex(null);
+      knockButtonRef.current?.focus();
+    }
+  }
 
   function handleWordChange(index: number, raw: string) {
     // Support pasting all 5 words separated by whitespace into any blank.
@@ -39,17 +110,31 @@ export function AshwordHome({
         }
         return next;
       });
+      setTouched((prev) => {
+        const next = [...prev];
+        for (let i = 0; i < parts.length && index + i < 5; i += 1) {
+          next[index + i] = true;
+        }
+        return next;
+      });
       const focusTarget = Math.min(4, index + parts.length);
       inputRefs.current[focusTarget]?.focus();
       return;
     }
 
     if (raw.endsWith(" ") && raw.trim().length > 0 && index < 4) {
+      const trimmed = raw.trim().toLowerCase();
       setWords((prev) => {
         const next = [...prev];
-        next[index] = raw.trim().toLowerCase();
+        next[index] = trimmed;
         return next;
       });
+      setTouched((prev) => {
+        const next = [...prev];
+        next[index] = true;
+        return next;
+      });
+      setHighlightedIdx(0);
       inputRefs.current[index + 1]?.focus();
       return;
     }
@@ -59,9 +144,53 @@ export function AshwordHome({
       next[index] = raw.toLowerCase();
       return next;
     });
+    setHighlightedIdx(0);
   }
 
-  function handleKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
+  function handleKeyDown(
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) {
+    const suggestionsOpen =
+      activeIndex === index && activeSuggestions.length > 0;
+
+    if (e.key === "ArrowDown" && suggestionsOpen) {
+      e.preventDefault();
+      setHighlightedIdx((prev) => (prev + 1) % activeSuggestions.length);
+      return;
+    }
+
+    if (e.key === "ArrowUp" && suggestionsOpen) {
+      e.preventDefault();
+      setHighlightedIdx(
+        (prev) =>
+          (prev - 1 + activeSuggestions.length) % activeSuggestions.length
+      );
+      return;
+    }
+
+    if (e.key === "Escape" && suggestionsOpen) {
+      e.preventDefault();
+      setActiveIndex(null);
+      return;
+    }
+
+    if (e.key === "Enter" && suggestionsOpen) {
+      const current = words[index].trim().toLowerCase();
+      const targetSuggestion =
+        activeSuggestions[highlightedIdx] ?? activeSuggestions[0];
+      if (targetSuggestion && !WORD_SET.has(current)) {
+        e.preventDefault();
+        selectSuggestion(index, targetSuggestion);
+        return;
+      }
+      if (targetSuggestion && highlightedIdx > 0) {
+        e.preventDefault();
+        selectSuggestion(index, targetSuggestion);
+        return;
+      }
+    }
+
     if (e.key === "Backspace" && words[index] === "" && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
@@ -70,12 +199,13 @@ export function AshwordHome({
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!canKnock) return;
+    setActiveIndex(null);
     await onKnockRoom(words.map((w) => w.trim().toLowerCase()));
   }
 
   return (
-    <main className="min-h-[100dvh] bg-background text-foreground flex flex-col justify-between px-6 py-10 sm:px-10">
-      <header className="mx-auto w-full max-w-2xl flex items-center justify-between">
+    <main className="min-h-[100dvh] bg-background text-foreground flex flex-col justify-between px-4 py-8 sm:px-10 sm:py-10">
+      <header className="mx-auto w-full max-w-2xl flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Image
             src="/ashword-logo.svg"
@@ -93,7 +223,7 @@ export function AshwordHome({
         </span>
       </header>
 
-      <section className="mx-auto w-full max-w-2xl py-16">
+      <section className="mx-auto w-full max-w-2xl py-10 sm:py-16">
         <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
           Five words. No history.
         </h1>
@@ -102,36 +232,120 @@ export function AshwordHome({
           that disappears when you burn it.
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-10 space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-            {words.map((word, index) => (
-              <div key={index} className="flex flex-col gap-1.5">
-                <label
-                  htmlFor={`ashword-word-${index + 1}`}
-                  className="text-[11px] text-muted-foreground"
+        <form onSubmit={handleSubmit} className="mt-8 sm:mt-10 space-y-6">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-3 gap-y-5">
+            {words.map((word, index) => {
+              const isUnknown = unknownFlags[index];
+              const showSuggestions =
+                activeIndex === index && activeSuggestions.length > 0;
+              const listboxId = `ashword-word-list-${index + 1}`;
+              return (
+                <div
+                  key={index}
+                  className={`relative flex flex-col gap-1.5 ${
+                    index === 4 ? "col-span-2 sm:col-span-1" : ""
+                  }`}
                 >
-                  0{index + 1}
-                </label>
-                <input
-                  id={`ashword-word-${index + 1}`}
-                  ref={(el) => {
-                    inputRefs.current[index] = el;
-                  }}
-                  type="text"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  disabled={busy}
-                  value={word}
-                  onChange={(e) => handleWordChange(index, e.target.value)}
-                  onKeyDown={(e) => handleKeyDown(index, e)}
-                  placeholder="_____"
-                  className="w-full bg-transparent border-0 border-b border-border pb-2 text-sm text-foreground placeholder:text-muted-foreground/40 focus:border-primary focus:outline-none transition-colors"
-                />
-              </div>
-            ))}
+                  <label
+                    htmlFor={`ashword-word-${index + 1}`}
+                    className="text-[11px] text-muted-foreground"
+                  >
+                    0{index + 1}
+                  </label>
+                  <input
+                    id={`ashword-word-${index + 1}`}
+                    ref={(el) => {
+                      inputRefs.current[index] = el;
+                    }}
+                    type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={showSuggestions}
+                    aria-controls={showSuggestions ? listboxId : undefined}
+                    aria-invalid={isUnknown || undefined}
+                    data-unknown={isUnknown ? "true" : undefined}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    disabled={busy}
+                    value={word}
+                    onFocus={() => {
+                      setActiveIndex(index);
+                      setHighlightedIdx(0);
+                    }}
+                    onBlur={() => {
+                      setTouched((prev) => {
+                        const next = [...prev];
+                        next[index] = true;
+                        return next;
+                      });
+                      setActiveIndex((prev) => (prev === index ? null : prev));
+                    }}
+                    onChange={(e) => handleWordChange(index, e.target.value)}
+                    onKeyDown={(e) => handleKeyDown(index, e)}
+                    placeholder="_____"
+                    className={`w-full min-h-[40px] bg-transparent border-0 border-b pb-2 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none transition-colors ${
+                      isUnknown
+                        ? "border-primary text-primary focus:border-primary"
+                        : "border-border focus:border-primary"
+                    }`}
+                  />
+
+                  {isUnknown ? (
+                    <span
+                      data-testid={`unknown-word-${index}`}
+                      className="text-[11px] text-primary"
+                    >
+                      Unknown word
+                    </span>
+                  ) : null}
+
+                  {showSuggestions ? (
+                    <ul
+                      id={listboxId}
+                      role="listbox"
+                      data-testid={`word-suggestions-${index}`}
+                      className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-border bg-card py-1 shadow-lg"
+                    >
+                      {activeSuggestions.map((candidate, sIdx) => {
+                        const active = sIdx === highlightedIdx;
+                        return (
+                          <li
+                            key={candidate}
+                            role="option"
+                            aria-selected={active}
+                            data-testid={`word-option-${candidate}`}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              selectSuggestion(index, candidate);
+                            }}
+                            className={`px-2.5 py-2 text-xs cursor-pointer transition-colors ${
+                              active
+                                ? "bg-primary text-primary-foreground"
+                                : "text-foreground hover:bg-secondary"
+                            }`}
+                          >
+                            {candidate}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
+
+          {hasUnknownWords && !errorMessage ? (
+            <p
+              role="status"
+              data-testid="unknown-word-notice"
+              className="text-xs text-primary"
+            >
+              One or more words are not in the Ashword list.
+            </p>
+          ) : null}
 
           {errorMessage ? (
             <p
@@ -143,12 +357,13 @@ export function AshwordHome({
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-2">
             <div className="flex flex-wrap items-center gap-3">
               <Button
+                ref={knockButtonRef}
                 type="submit"
                 disabled={!canKnock}
-                className="cursor-pointer active:scale-[0.98]"
+                className="min-h-[40px] cursor-pointer active:scale-[0.98]"
               >
                 {busy ? "Working…" : "Knock"}
               </Button>
@@ -158,7 +373,7 @@ export function AshwordHome({
                 variant="outline"
                 disabled={busy}
                 onClick={() => void onCreateRoom(durationHours)}
-                className="cursor-pointer active:scale-[0.98]"
+                className="min-h-[40px] cursor-pointer active:scale-[0.98]"
               >
                 New room
               </Button>
@@ -167,7 +382,7 @@ export function AshwordHome({
             <div
               role="group"
               aria-label="Room timer"
-              className="flex items-center gap-1.5"
+              className="flex flex-wrap items-center gap-1.5"
             >
               <span className="text-xs text-muted-foreground mr-1">
                 Expires in
@@ -182,7 +397,7 @@ export function AshwordHome({
                     aria-pressed={selected}
                     data-testid={`ttl-${hours}`}
                     onClick={() => setDurationHours(hours)}
-                    className={`h-8 px-2.5 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                    className={`min-h-[36px] px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
                       selected
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-secondary text-foreground hover:border-foreground/50"

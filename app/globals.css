@@ -173,6 +173,95 @@
 }
 
 /* ==========================================================================
+   KEYFRAMES — ASHWORD BURN-TO-ASH (top level, never inside @theme)
+   ========================================================================== */
+
+@keyframes ashword-heat-pulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+  50% {
+    box-shadow: inset 0 0 36px 0 color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+}
+
+@keyframes ashword-text-ash {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    color: var(--foreground);
+    text-shadow: none;
+  }
+  35% {
+    opacity: 0.92;
+    transform: translate3d(0, -4px, 0);
+    color: var(--primary);
+    text-shadow: 0 0 12px color-mix(in srgb, var(--primary) 65%, transparent);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(6px, -28px, 0) scale(0.96);
+    color: var(--muted-foreground);
+    filter: blur(4px);
+  }
+}
+
+@keyframes ashword-ember-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.7);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--ash-drift, 14px), -90px, 0) scale(0.25);
+  }
+}
+
+@keyframes ashword-ash-settle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ashword-heating {
+  animation: ashword-heat-pulse 0.7s ease-in-out infinite;
+}
+
+.ashword-to-ash {
+  animation: ashword-text-ash 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ashword-ember-particle {
+  animation: ashword-ember-rise var(--ash-duration, 0.7s) ease-out var(--ash-delay, 0s) forwards;
+  will-change: transform, opacity;
+}
+
+.ashword-burned-enter {
+  animation: ashword-ash-settle 0.35s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ashword-heating,
+  .ashword-to-ash,
+  .ashword-ember-particle,
+  .ashword-burned-enter {
+    animation: none !important;
+    filter: none !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
    HIDE SCROLLBAR (keep scroll functionality)
    ========================================================================== */
 

@@ -84,8 +84,10 @@ export default function Home() {
   const [pendingKnocks, setPendingKnocks] = React.useState<PendingKnock[]>([]);
   const [fileError, setFileError] = React.useState<string | null>(null);
   const [sendingFile, setSendingFile] = React.useState(false);
+  const [turningToAsh, setTurningToAsh] = React.useState(false);
 
   const userIdRef = React.useRef<string | null>(null);
+  const wipingRef = React.useRef(false);
   const roomIdRef = React.useRef<string | null>(null);
   const roomKeyRef = React.useRef<CryptoKey | null>(null);
   const knockKeyRef = React.useRef<CryptoKey | null>(null);
@@ -136,12 +138,27 @@ export default function Home() {
   }, [clearFileMemory]);
 
   const wipeToBurned = React.useCallback(async () => {
-    await teardownConnections();
+    if (wipingRef.current) return;
+    wipingRef.current = true;
+    setTurningToAsh(true);
+
+    // Immediately drop keys & sessionStorage so nothing sensitive lingers during the ash fade.
     clearStoredSession();
     roomIdRef.current = null;
     roomKeyRef.current = null;
     knockKeyRef.current = null;
     ecdhPrivateKeyRef.current = null;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const tearDownPromise = teardownConnections();
+    if (!prefersReducedMotion) {
+      await new Promise((r) => setTimeout(r, 520));
+    }
+    await tearDownPromise;
+
     lockedRef.current = false;
     openDoorRef.current = false;
     memberCountRef.current = 0;
@@ -157,7 +174,9 @@ export default function Home() {
     setPendingKnocks([]);
     setFileError(null);
     setSendingFile(false);
+    setTurningToAsh(false);
     setScreen("burned");
+    wipingRef.current = false;
   }, [teardownConnections]);
 
   const ensureAnonymousUser = React.useCallback(async (): Promise<{
@@ -1168,6 +1187,7 @@ export default function Home() {
         pendingKnocks={pendingKnocks}
         fileError={fileError}
         sendingFile={sendingFile}
+        turningToAsh={turningToAsh}
         onChangeNickname={handleChangeNickname}
         onToggleLocked={handleToggleLocked}
         onToggleOpenDoor={handleToggleOpenDoor}

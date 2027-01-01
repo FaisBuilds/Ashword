@@ -4,6 +4,7 @@ import * as React from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { MAX_FILE_BYTES } from "@/lib/ashword/crypto";
+import { playKnockSound } from "@/lib/ashword/sound";
 
 export interface RoomFileAttachment {
   fileId: string;
@@ -45,6 +46,7 @@ export interface AshwordRoomProps {
   pendingKnocks: PendingKnock[];
   fileError: string | null;
   sendingFile: boolean;
+  turningToAsh: boolean;
   onChangeNickname: (next: string) => void;
   onToggleLocked: (next: boolean) => Promise<void>;
   onToggleOpenDoor: (next: boolean) => Promise<void>;
@@ -59,6 +61,25 @@ export interface AshwordRoomProps {
 
 const MAX_MEMBERS = 10;
 const BURN_HOLD_MS = 2000;
+
+const ASH_PARTICLES: ReadonlyArray<{
+  left: string;
+  top: string;
+  drift: string;
+  delay: string;
+  duration: string;
+  size: string;
+}> = [
+  { left: "12%", top: "78%", drift: "18px", delay: "0s", duration: "0.62s", size: "5px" },
+  { left: "24%", top: "64%", drift: "-14px", delay: "0.06s", duration: "0.58s", size: "4px" },
+  { left: "36%", top: "72%", drift: "22px", delay: "0.02s", duration: "0.68s", size: "6px" },
+  { left: "48%", top: "58%", drift: "-20px", delay: "0.09s", duration: "0.55s", size: "4px" },
+  { left: "58%", top: "76%", drift: "16px", delay: "0.04s", duration: "0.64s", size: "5px" },
+  { left: "70%", top: "62%", drift: "-18px", delay: "0.08s", duration: "0.6s", size: "5px" },
+  { left: "82%", top: "70%", drift: "12px", delay: "0.03s", duration: "0.66s", size: "4px" },
+  { left: "28%", top: "44%", drift: "15px", delay: "0.1s", duration: "0.56s", size: "3px" },
+  { left: "64%", top: "46%", drift: "-12px", delay: "0.07s", duration: "0.6s", size: "3px" },
+];
 
 function formatCountdown(remainingMs: number): string {
   const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
@@ -89,6 +110,7 @@ export function AshwordRoom({
   pendingKnocks,
   fileError,
   sendingFile,
+  turningToAsh,
   onChangeNickname,
   onToggleLocked,
   onToggleOpenDoor,
@@ -104,6 +126,7 @@ export function AshwordRoom({
   const [sending, setSending] = React.useState(false);
   const [holdingBurn, setHoldingBurn] = React.useState(false);
   const [burning, setBurning] = React.useState(false);
+  const [soundEnabled, setSoundEnabled] = React.useState(true);
   const [togglingControl, setTogglingControl] = React.useState<
     "lock" | "open_door" | null
   >(null);
@@ -120,12 +143,29 @@ export function AshwordRoom({
   const burnStartRef = React.useRef<number | null>(null);
   const burnTriggeredRef = React.useRef(false);
   const expiredTriggeredRef = React.useRef(false);
+  const seenKnockIdsRef = React.useRef<Set<string>>(new Set());
 
   const isFull = memberCount >= MAX_MEMBERS;
+  const isBurningNow = burning || turningToAsh;
 
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
+
+  // Play subtle double-knock sound whenever a brand-new verified knock arrives.
+  React.useEffect(() => {
+    const currentIds = new Set(pendingKnocks.map((k) => k.userId));
+    let hasNewKnock = false;
+    for (const id of currentIds) {
+      if (!seenKnockIdsRef.current.has(id)) {
+        hasNewKnock = true;
+      }
+    }
+    seenKnockIdsRef.current = currentIds;
+    if (hasNewKnock && soundEnabled) {
+      playKnockSound();
+    }
+  }, [pendingKnocks, soundEnabled]);
 
   const targetMs = React.useMemo(() => {
     if (!expiresAt) return null;
@@ -135,7 +175,6 @@ export function AshwordRoom({
 
   const remainingMs = targetMs !== null ? Math.max(0, targetMs - nowMs) : null;
 
-  // Tick once per second while a room countdown is active.
   React.useEffect(() => {
     if (targetMs === null) return;
     expiredTriggeredRef.current = false;
@@ -145,9 +184,12 @@ export function AshwordRoom({
     return () => clearInterval(timer);
   }, [targetMs]);
 
-  // Wipe screen automatically when timer hits 0 even if host is offline.
   React.useEffect(() => {
-    if (remainingMs !== null && remainingMs <= 0 && !expiredTriggeredRef.current) {
+    if (
+      remainingMs !== null &&
+      remainingMs <= 0 &&
+      !expiredTriggeredRef.current
+    ) {
       expiredTriggeredRef.current = true;
       void onRoomExpired();
     }
@@ -319,22 +361,50 @@ export function AshwordRoom({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="relative min-h-[100dvh] bg-background text-foreground flex flex-col"
+      className={`relative min-h-[100dvh] bg-background text-foreground flex flex-col overflow-x-hidden ${
+        holdingBurn ? "ashword-heating" : ""
+      }`}
     >
       {draggingFile ? (
         <div
           aria-live="polite"
           className="pointer-events-none fixed inset-4 z-40 flex items-center justify-center rounded border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs"
         >
-          <p className="text-sm text-foreground">
+          <p className="text-sm text-foreground text-center px-4">
             Drop file to encrypt and send (max {formatFileSize(MAX_FILE_BYTES)})
           </p>
         </div>
       ) : null}
 
-      <header className="border-b border-border px-6 py-4 sm:px-10">
-        <div className="mx-auto w-full max-w-3xl flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
+      {isBurningNow ? (
+        <div
+          aria-hidden="true"
+          data-testid="burn-ash-overlay"
+          className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+        >
+          {ASH_PARTICLES.map((particle, idx) => (
+            <span
+              key={idx}
+              className="ashword-ember-particle absolute rounded-[1px] bg-primary"
+              style={
+                {
+                  left: particle.left,
+                  top: particle.top,
+                  width: particle.size,
+                  height: particle.size,
+                  "--ash-drift": particle.drift,
+                  "--ash-delay": particle.delay,
+                  "--ash-duration": particle.duration,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      ) : null}
+
+      <header className="border-b border-border px-4 py-4 sm:px-10">
+        <div className="mx-auto w-full max-w-3xl flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <Image src="/ashword-logo.svg" alt="Ashword" width={24} height={24} />
             <span className="text-xs tracking-[0.18em] uppercase text-foreground">
               Ashword
@@ -375,6 +445,16 @@ export function AshwordRoom({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={soundEnabled}
+              data-testid="sound-toggle"
+              onClick={() => setSoundEnabled((prev) => !prev)}
+              className="min-h-[34px] px-2.5 text-xs border border-border rounded bg-secondary text-muted-foreground hover:text-foreground hover:border-foreground/50 transition-colors cursor-pointer active:scale-[0.98]"
+            >
+              Sound: {soundEnabled ? "On" : "Off"}
+            </button>
+
             {isHost ? (
               <>
                 <button
@@ -384,7 +464,7 @@ export function AshwordRoom({
                   disabled={togglingControl !== null}
                   data-testid="open-door-toggle"
                   onClick={() => void handleToggleOpenDoorClick()}
-                  className={`h-8 px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                  className={`min-h-[34px] px-2.5 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
                     openDoor
                       ? "border-foreground bg-foreground text-background"
                       : "border-border bg-secondary text-foreground hover:border-foreground/50"
@@ -399,7 +479,7 @@ export function AshwordRoom({
                   disabled={togglingControl !== null}
                   data-testid="lock-toggle"
                   onClick={() => void handleToggleLockClick()}
-                  className={`h-8 px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                  className={`min-h-[34px] px-2.5 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
                     locked
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-secondary text-foreground hover:border-foreground/50"
@@ -440,7 +520,7 @@ export function AshwordRoom({
                     }
                   }}
                   onBlur={() => cancelBurnHold()}
-                  className="relative overflow-hidden h-8 px-3 text-xs font-medium border border-primary rounded bg-secondary text-foreground cursor-pointer select-none touch-none disabled:opacity-50"
+                  className="relative overflow-hidden min-h-[34px] px-3 text-xs font-medium border border-primary rounded bg-secondary text-foreground cursor-pointer select-none touch-none disabled:opacity-50"
                 >
                   <span
                     ref={burnFillRef}
@@ -448,8 +528,8 @@ export function AshwordRoom({
                     className="pointer-events-none absolute inset-0 bg-primary origin-left"
                     style={{ transform: "scaleX(0)" }}
                   />
-                  <span className="relative z-10 mix-blend-normal">
-                    {burning
+                  <span className="relative z-10">
+                    {isBurningNow
                       ? "Burning…"
                       : holdingBurn
                         ? "Keep holding…"
@@ -463,7 +543,7 @@ export function AshwordRoom({
                 size="sm"
                 variant="outline"
                 onClick={() => void onLeaveRoom()}
-                className="cursor-pointer active:scale-[0.98]"
+                className="min-h-[34px] cursor-pointer active:scale-[0.98]"
               >
                 Leave
               </Button>
@@ -472,14 +552,18 @@ export function AshwordRoom({
         </div>
 
         {words ? (
-          <div className="mx-auto w-full max-w-3xl mt-4 pt-4 border-t border-border/70 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
+          <div
+            className={`mx-auto w-full max-w-3xl mt-4 pt-4 border-t border-border/70 flex flex-wrap items-center justify-between gap-3 ${
+              isBurningNow ? "ashword-to-ash" : ""
+            }`}
+          >
+            <div className="space-y-1 min-w-0">
               <p className="text-[11px] text-muted-foreground">
                 Share these five words to invite someone:
               </p>
               <p
                 data-testid="room-words"
-                className="text-sm sm:text-base tracking-wide text-foreground select-all"
+                className="text-sm sm:text-base tracking-wide text-foreground select-all break-words"
               >
                 {words.join(" ")}
               </p>
@@ -489,7 +573,7 @@ export function AshwordRoom({
               size="sm"
               variant="outline"
               onClick={() => void handleCopyWords()}
-              className="cursor-pointer active:scale-[0.98]"
+              className="min-h-[34px] cursor-pointer active:scale-[0.98]"
             >
               {copied ? "Copied" : "Copy words"}
             </Button>
@@ -500,7 +584,7 @@ export function AshwordRoom({
       {pendingKnocks.length > 0 ? (
         <section
           aria-label="Incoming knocks"
-          className="border-b border-border bg-card px-6 py-3 sm:px-10"
+          className="border-b border-border bg-card px-4 py-3 sm:px-10"
         >
           <div className="mx-auto w-full max-w-3xl space-y-2">
             {pendingKnocks.map((knock) => (
@@ -522,7 +606,7 @@ export function AshwordRoom({
                     }
                     data-testid="let-in-button"
                     onClick={() => void handleApprove(knock)}
-                    className="cursor-pointer active:scale-[0.98]"
+                    className="min-h-[34px] cursor-pointer active:scale-[0.98]"
                   >
                     Let in
                   </Button>
@@ -533,7 +617,7 @@ export function AshwordRoom({
                     disabled={busyKnockId === knock.userId}
                     data-testid="reject-button"
                     onClick={() => void handleReject(knock)}
-                    className="cursor-pointer active:scale-[0.98]"
+                    className="min-h-[34px] cursor-pointer active:scale-[0.98]"
                   >
                     Reject
                   </Button>
@@ -544,10 +628,12 @@ export function AshwordRoom({
         </section>
       ) : null}
 
-      <section className="flex-1 overflow-y-auto px-6 py-6 sm:px-10">
+      <section className="flex-1 overflow-y-auto px-4 py-6 sm:px-10">
         <div
           data-testid="message-list"
-          className="mx-auto w-full max-w-3xl space-y-4"
+          className={`mx-auto w-full max-w-3xl space-y-4 ${
+            isBurningNow ? "ashword-to-ash" : ""
+          }`}
         >
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground pt-8">
@@ -597,7 +683,7 @@ export function AshwordRoom({
                         href={msg.file.blobUrl}
                         download={msg.file.name}
                         data-testid="file-download"
-                        className="inline-flex h-7 items-center rounded border border-border bg-secondary px-2.5 text-xs text-foreground hover:border-primary transition-colors"
+                        className="inline-flex min-h-[32px] items-center rounded border border-border bg-secondary px-2.5 text-xs text-foreground hover:border-primary transition-colors"
                       >
                         Download
                       </a>
@@ -617,7 +703,7 @@ export function AshwordRoom({
 
       <form
         onSubmit={handleSend}
-        className="border-t border-border px-6 py-4 sm:px-10"
+        className="border-t border-border px-4 py-4 sm:px-10"
       >
         <div className="mx-auto w-full max-w-3xl space-y-2">
           {fileError ? (
@@ -644,10 +730,10 @@ export function AshwordRoom({
                 value={nickname}
                 onChange={(e) => onChangeNickname(e.target.value)}
                 placeholder="name"
-                className="w-full bg-transparent border border-border rounded px-2.5 py-2 text-xs text-muted-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:text-foreground focus:outline-none"
+                className="w-full min-h-[38px] bg-transparent border border-border rounded px-2.5 py-2 text-xs text-muted-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:text-foreground focus:outline-none"
               />
             </div>
-            <div className="flex flex-1 items-center gap-2">
+            <div className="flex flex-1 items-center gap-2 min-w-0">
               <input
                 ref={fileInputRef}
                 data-testid="file-input"
@@ -666,7 +752,7 @@ export function AshwordRoom({
                 disabled={!connected || sendingFile}
                 data-testid="file-button"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-9 cursor-pointer active:scale-[0.98]"
+                className="min-h-[38px] shrink-0 cursor-pointer active:scale-[0.98]"
               >
                 {sendingFile ? "Sending…" : "File"}
               </Button>
@@ -684,13 +770,13 @@ export function AshwordRoom({
                 placeholder={
                   connected ? "Write an encrypted message…" : "Connecting…"
                 }
-                className="flex-1 bg-transparent border border-border rounded px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                className="flex-1 min-w-0 min-h-[38px] bg-transparent border border-border rounded px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
               />
               <Button
                 type="submit"
                 disabled={!connected || sending || draft.trim().length === 0}
                 data-testid="send-button"
-                className="cursor-pointer active:scale-[0.98]"
+                className="min-h-[38px] shrink-0 cursor-pointer active:scale-[0.98]"
               >
                 Send
               </Button>
