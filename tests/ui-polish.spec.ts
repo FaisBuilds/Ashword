@@ -54,15 +54,6 @@ test.describe("Feature 5: UI polish", () => {
         .split(/\s+/);
       expect(words).toHaveLength(5);
 
-      // Verify knock sound toggle works via keyboard.
-      const soundToggle = hostPage.getByTestId("sound-toggle");
-      await expect(soundToggle).toHaveAttribute("aria-pressed", "true");
-      await soundToggle.focus();
-      await hostPage.keyboard.press("Space");
-      await expect(soundToggle).toHaveAttribute("aria-pressed", "false");
-      await hostPage.keyboard.press("Space");
-      await expect(soundToggle).toHaveAttribute("aria-pressed", "true");
-
       // 3. Guest enters all 5 words and knocks using keyboard only (prefix autocomplete on first word).
       await firstInput.fill("");
       await firstInput.focus();

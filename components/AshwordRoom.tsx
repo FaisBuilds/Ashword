@@ -126,7 +126,6 @@ export function AshwordRoom({
   const [sending, setSending] = React.useState(false);
   const [holdingBurn, setHoldingBurn] = React.useState(false);
   const [burning, setBurning] = React.useState(false);
-  const [soundEnabled, setSoundEnabled] = React.useState(true);
   const [wordsHidden, setWordsHidden] = React.useState(false);
   const [togglingControl, setTogglingControl] = React.useState<
     "lock" | "open_door" | null
@@ -162,10 +161,10 @@ export function AshwordRoom({
       }
     }
     seenKnockIdsRef.current = currentIds;
-    if (hasNewKnock && soundEnabled) {
+    if (hasNewKnock) {
       playKnockSound();
     }
-  }, [pendingKnocks, soundEnabled]);
+  }, [pendingKnocks]);
 
   const targetMs = React.useMemo(() => {
     if (!expiresAt) return null;
@@ -567,8 +566,8 @@ export function AshwordRoom({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              {words ? (
+            {words ? (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setWordsHidden((prev) => !prev)}
@@ -576,17 +575,8 @@ export function AshwordRoom({
                 >
                   {wordsHidden ? "Show words" : "Hide words"}
                 </button>
-              ) : null}
-              <button
-                type="button"
-                aria-pressed={soundEnabled}
-                data-testid="sound-toggle"
-                onClick={() => setSoundEnabled((prev) => !prev)}
-                className="min-h-[30px] px-2.5 text-[11px] border border-border rounded bg-transparent text-muted-foreground hover:text-foreground hover:border-foreground/50 transition-colors cursor-pointer"
-              >
-                Sound: {soundEnabled ? "On" : "Off"}
-              </button>
-            </div>
+              </div>
+            ) : null}
           </div>
         </div>
 

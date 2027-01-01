@@ -377,27 +377,33 @@ export function AshwordHome({
               </p>
             ) : null}
 
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-2">
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  ref={knockButtonRef}
-                  type="submit"
-                  disabled={!canKnock}
-                  className="min-h-[40px] cursor-pointer active:scale-[0.98]"
-                >
-                  {busy ? "Working…" : "Knock"}
-                </Button>
+            <div className="pt-1">
+              <Button
+                ref={knockButtonRef}
+                type="submit"
+                disabled={!canKnock}
+                className="min-h-[40px] cursor-pointer active:scale-[0.98]"
+              >
+                {busy ? "Working…" : "Knock"}
+              </Button>
+            </div>
+          </form>
 
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void onCreateRoom(durationHours)}
-                  className="min-h-[40px] cursor-pointer active:scale-[0.98]"
-                >
-                  New room
-                </Button>
-              </div>
+          <div className="mt-8 pt-6 border-t border-border space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Or start a fresh room — Ashword rolls five random words for you to
+              share.
+            </p>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void onCreateRoom(durationHours)}
+                className="min-h-[40px] w-fit cursor-pointer active:scale-[0.98]"
+              >
+                New room
+              </Button>
 
               <div
                 role="group"
@@ -429,7 +435,7 @@ export function AshwordHome({
                 })}
               </div>
             </div>
-          </form>
+          </div>
         </section>
 
         <div className="mx-auto w-full max-w-2xl flex items-center justify-between gap-4 text-xs text-muted-foreground">
