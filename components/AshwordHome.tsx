@@ -16,6 +16,7 @@ export interface AshwordHomeProps {
 
 const DURATION_OPTIONS: readonly RoomDurationHours[] = [1, 6, 24];
 const MAX_SUGGESTIONS = 6;
+const GITHUB_REPO_URL = "https://github.com/FaisBuilds/Ashword";
 
 function findPrefixMatches(raw: string): string[] {
   const prefix = raw.trim().toLowerCase();
@@ -69,8 +70,6 @@ export function AshwordHome({
       const normalized = raw.trim().toLowerCase();
       if (!normalized) return false;
       if (WORD_SET.has(normalized)) return false;
-      // Mark immediately if no wordlist entry even starts with what they typed,
-      // or once they blur/leave the blank with a non-matching word.
       const hasPrefixMatch = findPrefixMatches(normalized).length > 0;
       return !hasPrefixMatch || (touched[idx] && activeIndex !== idx);
     });
@@ -100,7 +99,6 @@ export function AshwordHome({
   }
 
   function handleWordChange(index: number, raw: string) {
-    // Support pasting all 5 words separated by whitespace into any blank.
     const parts = raw.trim().split(/\s+/).filter(Boolean);
     if (parts.length > 1) {
       setWords((prev) => {
@@ -204,216 +202,369 @@ export function AshwordHome({
   }
 
   return (
-    <main className="min-h-[100dvh] bg-background text-foreground flex flex-col justify-between px-4 py-8 sm:px-10 sm:py-10">
-      <header className="mx-auto w-full max-w-2xl flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Image
-            src="/ashword-logo.svg"
-            alt="Ashword"
-            width={28}
-            height={28}
-            priority
-          />
-          <span className="text-sm tracking-[0.18em] uppercase text-foreground">
-            Ashword
-          </span>
-        </div>
-        <span className="text-xs text-muted-foreground">
-          Say it. Burn it.
-        </span>
-      </header>
-
-      <section className="mx-auto w-full max-w-2xl py-10 sm:py-16">
-        <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
-          Five words. No history.
-        </h1>
-        <p className="mt-3 text-sm text-muted-foreground max-w-[52ch] leading-relaxed">
-          Enter five words to knock on a room, or start a fresh encrypted room
-          that disappears when you burn it.
-        </p>
-
-        <form onSubmit={handleSubmit} className="mt-8 sm:mt-10 space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-3 gap-y-5">
-            {words.map((word, index) => {
-              const isUnknown = unknownFlags[index];
-              const showSuggestions =
-                activeIndex === index && activeSuggestions.length > 0;
-              const listboxId = `ashword-word-list-${index + 1}`;
-              return (
-                <div
-                  key={index}
-                  className={`relative flex flex-col gap-1.5 ${
-                    index === 4 ? "col-span-2 sm:col-span-1" : ""
-                  }`}
-                >
-                  <label
-                    htmlFor={`ashword-word-${index + 1}`}
-                    className="text-[11px] text-muted-foreground"
-                  >
-                    0{index + 1}
-                  </label>
-                  <input
-                    id={`ashword-word-${index + 1}`}
-                    ref={(el) => {
-                      inputRefs.current[index] = el;
-                    }}
-                    type="text"
-                    role="combobox"
-                    aria-autocomplete="list"
-                    aria-expanded={showSuggestions}
-                    aria-controls={showSuggestions ? listboxId : undefined}
-                    aria-invalid={isUnknown || undefined}
-                    data-unknown={isUnknown ? "true" : undefined}
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    disabled={busy}
-                    value={word}
-                    onFocus={() => {
-                      setActiveIndex(index);
-                      setHighlightedIdx(0);
-                    }}
-                    onBlur={() => {
-                      setTouched((prev) => {
-                        const next = [...prev];
-                        next[index] = true;
-                        return next;
-                      });
-                      setActiveIndex((prev) => (prev === index ? null : prev));
-                    }}
-                    onChange={(e) => handleWordChange(index, e.target.value)}
-                    onKeyDown={(e) => handleKeyDown(index, e)}
-                    placeholder="_____"
-                    className={`w-full min-h-[40px] bg-transparent border-0 border-b pb-2 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none transition-colors ${
-                      isUnknown
-                        ? "border-primary text-primary focus:border-primary"
-                        : "border-border focus:border-primary"
-                    }`}
-                  />
-
-                  {isUnknown ? (
-                    <span
-                      data-testid={`unknown-word-${index}`}
-                      className="text-[11px] text-primary"
-                    >
-                      Unknown word
-                    </span>
-                  ) : null}
-
-                  {showSuggestions ? (
-                    <ul
-                      id={listboxId}
-                      role="listbox"
-                      data-testid={`word-suggestions-${index}`}
-                      className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-border bg-card py-1 shadow-lg"
-                    >
-                      {activeSuggestions.map((candidate, sIdx) => {
-                        const active = sIdx === highlightedIdx;
-                        return (
-                          <li
-                            key={candidate}
-                            role="option"
-                            aria-selected={active}
-                            data-testid={`word-option-${candidate}`}
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              selectSuggestion(index, candidate);
-                            }}
-                            className={`px-2.5 py-2 text-xs cursor-pointer transition-colors ${
-                              active
-                                ? "bg-primary text-primary-foreground"
-                                : "text-foreground hover:bg-secondary"
-                            }`}
-                          >
-                            {candidate}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : null}
-                </div>
-              );
-            })}
+    <main className="bg-background text-foreground overflow-x-hidden">
+      {/* Primary interactive viewport — unchanged clean entry */}
+      <div className="min-h-[100dvh] flex flex-col justify-between px-4 py-8 sm:px-10 sm:py-10">
+        <header className="mx-auto w-full max-w-2xl flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Image
+              src="/ashword-logo.svg"
+              alt="Ashword"
+              width={28}
+              height={28}
+              priority
+            />
+            <span className="text-sm tracking-[0.18em] uppercase text-foreground">
+              Ashword
+            </span>
           </div>
 
-          {hasUnknownWords && !errorMessage ? (
-            <p
-              role="status"
-              data-testid="unknown-word-notice"
-              className="text-xs text-primary"
+          <nav
+            aria-label="Primary"
+            className="flex items-center gap-4 text-xs text-muted-foreground"
+          >
+            <a
+              href="#how-it-works"
+              className="hover:text-foreground transition-colors"
             >
-              One or more words are not in the Ashword list.
-            </p>
-          ) : null}
-
-          {errorMessage ? (
-            <p
-              role="alert"
-              data-testid="home-error"
-              className="text-sm text-primary"
+              How it works
+            </a>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-foreground transition-colors"
             >
-              {errorMessage}
-            </p>
-          ) : null}
+              GitHub
+            </a>
+          </nav>
+        </header>
 
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-2">
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                ref={knockButtonRef}
-                type="submit"
-                disabled={!canKnock}
-                className="min-h-[40px] cursor-pointer active:scale-[0.98]"
-              >
-                {busy ? "Working…" : "Knock"}
-              </Button>
+        <section className="mx-auto w-full max-w-2xl py-10 sm:py-16">
+          <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
+            Five words. No history.
+          </h1>
+          <p className="mt-3 text-sm text-muted-foreground max-w-[56ch] leading-relaxed">
+            Have five words from a friend? Type them below to knock. Starting a
+            room? Click New room and Ashword will generate five random words for
+            you to share.
+          </p>
 
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void onCreateRoom(durationHours)}
-                className="min-h-[40px] cursor-pointer active:scale-[0.98]"
-              >
-                New room
-              </Button>
-            </div>
-
-            <div
-              role="group"
-              aria-label="Room timer"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              <span className="text-xs text-muted-foreground mr-1">
-                Expires in
-              </span>
-              {DURATION_OPTIONS.map((hours) => {
-                const selected = durationHours === hours;
+          <form onSubmit={handleSubmit} className="mt-8 sm:mt-10 space-y-6">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-3 gap-y-5">
+              {words.map((word, index) => {
+                const isUnknown = unknownFlags[index];
+                const showSuggestions =
+                  activeIndex === index && activeSuggestions.length > 0;
+                const listboxId = `ashword-word-list-${index + 1}`;
                 return (
-                  <button
-                    key={hours}
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={selected}
-                    data-testid={`ttl-${hours}`}
-                    onClick={() => setDurationHours(hours)}
-                    className={`min-h-[36px] px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
-                      selected
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-secondary text-foreground hover:border-foreground/50"
+                  <div
+                    key={index}
+                    className={`relative flex flex-col gap-1.5 ${
+                      index === 4 ? "col-span-2 sm:col-span-1" : ""
                     }`}
                   >
-                    {hours}h
-                  </button>
+                    <label
+                      htmlFor={`ashword-word-${index + 1}`}
+                      className="text-[11px] text-muted-foreground"
+                    >
+                      0{index + 1}
+                    </label>
+                    <input
+                      id={`ashword-word-${index + 1}`}
+                      ref={(el) => {
+                        inputRefs.current[index] = el;
+                      }}
+                      type="text"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={showSuggestions}
+                      aria-controls={showSuggestions ? listboxId : undefined}
+                      aria-invalid={isUnknown || undefined}
+                      data-unknown={isUnknown ? "true" : undefined}
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      disabled={busy}
+                      value={word}
+                      onFocus={() => {
+                        setActiveIndex(index);
+                        setHighlightedIdx(0);
+                      }}
+                      onBlur={() => {
+                        setTouched((prev) => {
+                          const next = [...prev];
+                          next[index] = true;
+                          return next;
+                        });
+                        setActiveIndex((prev) =>
+                          prev === index ? null : prev
+                        );
+                      }}
+                      onChange={(e) => handleWordChange(index, e.target.value)}
+                      onKeyDown={(e) => handleKeyDown(index, e)}
+                      placeholder="_____"
+                      className={`w-full min-h-[40px] bg-transparent border-0 border-b pb-2 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none transition-colors ${
+                        isUnknown
+                          ? "border-primary text-primary focus:border-primary"
+                          : "border-border focus:border-primary"
+                      }`}
+                    />
+
+                    {isUnknown ? (
+                      <span
+                        data-testid={`unknown-word-${index}`}
+                        className="text-[11px] text-primary"
+                      >
+                        Unknown word
+                      </span>
+                    ) : null}
+
+                    {showSuggestions ? (
+                      <ul
+                        id={listboxId}
+                        role="listbox"
+                        data-testid={`word-suggestions-${index}`}
+                        className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-border bg-card py-1 shadow-lg"
+                      >
+                        {activeSuggestions.map((candidate, sIdx) => {
+                          const active = sIdx === highlightedIdx;
+                          return (
+                            <li
+                              key={candidate}
+                              role="option"
+                              aria-selected={active}
+                              data-testid={`word-option-${candidate}`}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                selectSuggestion(index, candidate);
+                              }}
+                              className={`px-2.5 py-2 text-xs cursor-pointer transition-colors ${
+                                active
+                                  ? "bg-primary text-primary-foreground"
+                                  : "text-foreground hover:bg-secondary"
+                              }`}
+                            >
+                              {candidate}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                  </div>
                 );
               })}
             </div>
+
+            {hasUnknownWords && !errorMessage ? (
+              <p
+                role="status"
+                data-testid="unknown-word-notice"
+                className="text-xs text-primary"
+              >
+                One or more words are not in the Ashword list.
+              </p>
+            ) : null}
+
+            {errorMessage ? (
+              <p
+                role="alert"
+                data-testid="home-error"
+                className="text-sm text-primary"
+              >
+                {errorMessage}
+              </p>
+            ) : null}
+
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  ref={knockButtonRef}
+                  type="submit"
+                  disabled={!canKnock}
+                  className="min-h-[40px] cursor-pointer active:scale-[0.98]"
+                >
+                  {busy ? "Working…" : "Knock"}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void onCreateRoom(durationHours)}
+                  className="min-h-[40px] cursor-pointer active:scale-[0.98]"
+                >
+                  New room
+                </Button>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Room timer"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <span className="text-xs text-muted-foreground mr-1">
+                  Expires in
+                </span>
+                {DURATION_OPTIONS.map((hours) => {
+                  const selected = durationHours === hours;
+                  return (
+                    <button
+                      key={hours}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={selected}
+                      data-testid={`ttl-${hours}`}
+                      onClick={() => setDurationHours(hours)}
+                      className={`min-h-[36px] px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-secondary text-foreground hover:border-foreground/50"
+                      }`}
+                    >
+                      {hours}h
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <div className="mx-auto w-full max-w-2xl flex items-center justify-between gap-4 text-xs text-muted-foreground">
+          <span>End-to-end encrypted in your browser. Nothing is saved.</span>
+          <a
+            href="#what-it-is"
+            className="shrink-0 text-foreground/80 hover:text-primary transition-colors"
+          >
+            Learn more ↓
+          </a>
+        </div>
+      </div>
+
+      {/* Section 1: What Ashword is */}
+      <section
+        id="what-it-is"
+        className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
+      >
+        <div className="mx-auto w-full max-w-2xl space-y-10">
+          <div className="space-y-3">
+            <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-foreground">
+              Some conversations shouldn&apos;t have a history.
+            </h2>
+            <p className="text-sm text-muted-foreground max-w-[58ch] leading-relaxed">
+              Use Signal or WhatsApp for people you keep. Use Ashword for a
+              temporary room of up to 10 people to talk, pass API keys or files,
+              and burn everything when the moment ends.
+            </p>
           </div>
-        </form>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+            <div className="border-t border-border pt-4 space-y-2">
+              <p className="text-sm font-medium text-foreground">No accounts</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                No email, phone number, or install. Open the tab, start a room,
+                and leave nothing tied to your identity.
+              </p>
+            </div>
+            <div className="border-t border-border pt-4 space-y-2">
+              <p className="text-sm font-medium text-foreground">
+                Encrypted in browser
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Messages, nicknames, and files (up to 2 MB) are encrypted with
+                AES-GCM before leaving your device. The server never stores
+                them.
+              </p>
+            </div>
+            <div className="border-t border-border pt-4 space-y-2">
+              <p className="text-sm font-medium text-foreground">
+                Burn or auto-expire
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Hold Burn for 2 seconds to wipe every screen and drop every key,
+                or let the 1h, 6h, or 24h timer finish the job automatically.
+              </p>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <footer className="mx-auto w-full max-w-2xl text-xs text-muted-foreground">
-        End-to-end encrypted in your browser. Nothing is saved.
+      {/* Section 2: How to use it */}
+      <section
+        id="how-it-works"
+        className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
+      >
+        <div className="mx-auto w-full max-w-2xl space-y-10">
+          <div className="space-y-3">
+            <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-foreground">
+              How to use Ashword
+            </h2>
+            <p className="text-sm text-muted-foreground max-w-[58ch] leading-relaxed">
+              You don&apos;t make up the five words yourself — Ashword generates
+              them randomly so nobody can guess your room.
+            </p>
+          </div>
+
+          <ol className="space-y-6">
+            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
+              <span className="text-xs text-primary pt-0.5">01</span>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">
+                  Click New room (leave the five blanks empty)
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Pick a timer (1h, 6h, or 24h) and click New room. Ashword
+                  rolls five random words from a 7,776-word list and opens your
+                  encrypted room.
+                </p>
+              </div>
+            </li>
+
+            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
+              <span className="text-xs text-primary pt-0.5">02</span>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">
+                  Share the five generated words with your group
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Copy the five words shown at the top of your room (or write
+                  them on a notebook). Your friend types those five words into
+                  the blanks on this page and clicks Knock.
+                </p>
+              </div>
+            </li>
+
+            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
+              <span className="text-xs text-primary pt-0.5">03</span>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">
+                  Let them in, talk, then hold Burn
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Any member taps Let in (or turn on Let everyone in / Lock).
+                  When you&apos;re done, the host holds Burn for 2 seconds —
+                  every screen wipes and the old words stop working.
+                </p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <footer className="border-t border-border px-4 py-8 sm:px-10">
+        <div className="mx-auto w-full max-w-2xl flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
+          <span>Ashword — Say it. Burn it.</span>
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-foreground hover:text-primary transition-colors underline underline-offset-4"
+          >
+            github.com/FaisBuilds/Ashword
+          </a>
+        </div>
       </footer>
     </main>
   );
