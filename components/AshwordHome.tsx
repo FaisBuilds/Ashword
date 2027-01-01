@@ -230,6 +230,12 @@ export function AshwordHome({
               How it works
             </a>
             <a
+              href="#anonymity"
+              className="hover:text-foreground transition-colors"
+            >
+              Anonymity
+            </a>
+            <a
               href={GITHUB_REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
@@ -549,13 +555,78 @@ export function AshwordHome({
                   Let them in, talk, then hold Burn
                 </p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Any member taps Let in (or turn on Let everyone in / Lock).
-                  When you&apos;re done, the host holds Burn for 2 seconds —
-                  every screen wipes and the old words stop working.
+                  Any member can tap Let in (and the host can switch on Let
+                  everyone in or Lock). When you&apos;re done, only the host can
+                  hold Burn for 2 seconds — every screen wipes and the old words
+                  stop working.
                 </p>
               </div>
             </li>
           </ol>
+        </div>
+      </section>
+
+      {/* Section 3: For best anonymity */}
+      <section
+        id="anonymity"
+        className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
+      >
+        <div className="mx-auto w-full max-w-2xl space-y-10">
+          <div className="space-y-3">
+            <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-foreground">
+              For best anonymity
+            </h2>
+            <p className="text-sm text-muted-foreground max-w-[58ch] leading-relaxed">
+              Ashword encrypts your words, messages, nicknames, and files in the
+              browser so the server never sees plaintext. If you also want to
+              minimize network-level metadata (IP address, timing, browser
+              fingerprint), pair it with good opsec:
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
+              <p className="text-sm font-medium text-foreground">
+                Hide your IP address
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Route through Tor, a trusted no-logs VPN, or a proxy/IP rotator
+                so neither your ISP nor the relay server sees your real IP.
+              </p>
+            </div>
+
+            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
+              <p className="text-sm font-medium text-foreground">
+                Use a hardened private browser
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Use Tor Browser, Mullvad Browser, or a fresh private/incognito
+                window so cookies, cache, and anonymous sessions vanish when you
+                close it.
+              </p>
+            </div>
+
+            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
+              <p className="text-sm font-medium text-foreground">
+                Pass the five words out-of-band
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Share the words in person, by voice, or on a separate encrypted
+                channel. Switch on Lock once everyone is inside, then hold Burn
+                when done.
+              </p>
+            </div>
+
+            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
+              <p className="text-sm font-medium text-foreground">
+                Know the physical limits
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                No web app can stop screenshots, screen recordings, a
+                compromised device, or someone you choose to let into the room.
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
