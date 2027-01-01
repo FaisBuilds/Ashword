@@ -2,6 +2,14 @@
 
 import * as React from "react";
 import Image from "next/image";
+import {
+  ArrowRight,
+  Clock,
+  Flame,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WORDLIST, WORD_SET } from "@/lib/ashword/wordlist";
 
@@ -17,6 +25,43 @@ export interface AshwordHomeProps {
 const DURATION_OPTIONS: readonly RoomDurationHours[] = [1, 6, 24];
 const MAX_SUGGESTIONS = 6;
 const GITHUB_REPO_URL = "https://github.com/FaisBuilds/Ashword";
+
+const ANONYMITY_TIPS: ReadonlyArray<{
+  tag: string;
+  title: string;
+  body: string;
+}> = [
+  {
+    tag: "01",
+    title: "Hide your IP address",
+    body: "Use a trusted VPN, Tor, or a proxy so your internet provider and servers cannot see your real location.",
+  },
+  {
+    tag: "02",
+    title: "Use a private window",
+    body: "Open Ashword in Incognito, Private Browsing, or Tor Browser so cookies and tabs clear out when you close it.",
+  },
+  {
+    tag: "03",
+    title: "Share the words privately",
+    body: "Say the five words out loud, write them down, or send them in a separate private chat. Never post them publicly.",
+  },
+  {
+    tag: "04",
+    title: "Lock once everyone joins",
+    body: "Turn on Lock as soon as your group is inside. Even if someone finds your five words later, they cannot knock.",
+  },
+  {
+    tag: "05",
+    title: "Skip real names",
+    body: "Use a made-up nickname and avoid dropping personal links or files that give away who you are.",
+  },
+  {
+    tag: "06",
+    title: "Trust who you let in",
+    body: "No website can stop screenshots, phone cameras, or a hacked device. Only let in people you trust.",
+  },
+];
 
 function findPrefixMatches(raw: string): string[] {
   const prefix = raw.trim().toLowerCase();
@@ -203,9 +248,9 @@ export function AshwordHome({
 
   return (
     <main className="bg-background text-foreground overflow-x-hidden">
-      {/* Primary interactive viewport — unchanged clean entry */}
-      <div className="min-h-[100dvh] flex flex-col justify-between px-4 py-8 sm:px-10 sm:py-10">
-        <header className="mx-auto w-full max-w-2xl flex items-center justify-between gap-4">
+      {/* Primary interactive viewport */}
+      <div className="min-h-[100dvh] flex flex-col justify-between px-4 py-7 sm:px-10 sm:py-9">
+        <header className="mx-auto w-full max-w-3xl flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Image
               src="/ashword-logo.svg"
@@ -214,14 +259,14 @@ export function AshwordHome({
               height={28}
               priority
             />
-            <span className="text-sm tracking-[0.18em] uppercase text-foreground">
+            <span className="text-sm font-medium tracking-[0.18em] uppercase text-foreground">
               Ashword
             </span>
           </div>
 
           <nav
             aria-label="Primary"
-            className="flex items-center gap-4 text-xs text-muted-foreground"
+            className="flex items-center gap-4 sm:gap-6 text-xs text-muted-foreground"
           >
             <a
               href="#how-it-works"
@@ -239,24 +284,105 @@ export function AshwordHome({
               href={GITHUB_REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-foreground transition-colors"
+              className="text-foreground/90 hover:text-primary transition-colors"
             >
               GitHub
             </a>
           </nav>
         </header>
 
-        <section className="mx-auto w-full max-w-2xl py-10 sm:py-16">
-          <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
-            Five words. No history.
-          </h1>
-          <p className="mt-3 text-sm text-muted-foreground max-w-[56ch] leading-relaxed">
-            Have five words from a friend? Type them below to knock. Starting a
-            room? Click New room and Ashword will generate five random words for
-            you to share.
-          </p>
+        <section className="mx-auto w-full max-w-3xl py-8 sm:py-12 space-y-8">
+          <div className="space-y-3">
+            <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-[1.12]">
+              Five words. No history.
+            </h1>
+            <p className="text-sm text-muted-foreground max-w-[54ch] leading-relaxed">
+              Private rooms for up to 10 people. No account, no saved chat.
+              Say what you need, then burn it.
+            </p>
+          </div>
 
-          <form onSubmit={handleSubmit} className="mt-8 sm:mt-10 space-y-6">
+          {/* Primary action: Create a new room — unmistakably separate and prominent */}
+          <div className="rounded border border-primary/45 bg-card p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">
+                  Start a new room
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  We generate 5 random words for you — share them with your
+                  group to invite them in.
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => void onCreateRoom(durationHours)}
+                className="min-h-[44px] px-5 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 font-medium cursor-pointer active:scale-[0.98]"
+              >
+                <Flame className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>{busy ? "Creating…" : "New room"}</span>
+              </Button>
+            </div>
+
+            <div className="pt-3 border-t border-border/70 flex flex-wrap items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Clock className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                Auto-burn timer
+              </span>
+              <div
+                role="group"
+                aria-label="Room timer"
+                className="flex items-center gap-1.5"
+              >
+                {DURATION_OPTIONS.map((hours) => {
+                  const selected = durationHours === hours;
+                  return (
+                    <button
+                      key={hours}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={selected}
+                      data-testid={`ttl-${hours}`}
+                      onClick={() => setDurationHours(hours)}
+                      className={`min-h-[34px] px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                        selected
+                          ? "border-primary bg-primary/15 text-primary font-medium"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground hover:border-foreground/40"
+                      }`}
+                    >
+                      {hours}h
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Clear separator between Creating and Joining */}
+          <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            <span>or join an existing room</span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
+
+          {/* Secondary panel: Join with 5 words */}
+          <form
+            onSubmit={handleSubmit}
+            className="rounded border border-border bg-card/45 p-5 sm:p-6 space-y-5"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                Type the 5 words someone gave you, then knock on their door.
+              </p>
+              <KeyRound
+                className="size-4 text-muted-foreground/70 shrink-0 hidden sm:block"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </div>
+
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-3 gap-y-5">
               {words.map((word, index) => {
                 const isUnknown = unknownFlags[index];
@@ -314,7 +440,7 @@ export function AshwordHome({
                       className={`w-full min-h-[40px] bg-transparent border-0 border-b pb-2 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none transition-colors ${
                         isUnknown
                           ? "border-primary text-primary focus:border-primary"
-                          : "border-border focus:border-primary"
+                          : "border-border focus:border-foreground"
                       }`}
                     />
 
@@ -332,7 +458,7 @@ export function AshwordHome({
                         id={listboxId}
                         role="listbox"
                         data-testid={`word-suggestions-${index}`}
-                        className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-border bg-card py-1 shadow-lg"
+                        className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-border bg-card py-1 shadow-xl"
                       >
                         {activeSuggestions.map((candidate, sIdx) => {
                           const active = sIdx === highlightedIdx;
@@ -383,69 +509,37 @@ export function AshwordHome({
               </p>
             ) : null}
 
-            <div className="pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <Button
                 ref={knockButtonRef}
                 type="submit"
+                variant="outline"
                 disabled={!canKnock}
-                className="min-h-[40px] cursor-pointer active:scale-[0.98]"
+                className="min-h-[40px] px-5 border-foreground/40 text-foreground hover:bg-foreground hover:text-background cursor-pointer active:scale-[0.98]"
               >
-                {busy ? "Working…" : "Knock"}
+                <span>{busy ? "Working…" : "Knock"}</span>
+                <ArrowRight
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </Button>
+              <span className="text-[11px] text-muted-foreground">
+                Tip: paste all 5 words at once into blank 01
+              </span>
             </div>
           </form>
-
-          <div className="mt-8 pt-6 border-t border-border space-y-3">
-            <p className="text-xs text-muted-foreground">
-              Or start a fresh room — Ashword rolls five random words for you to
-              share.
-            </p>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void onCreateRoom(durationHours)}
-                className="min-h-[40px] w-fit cursor-pointer active:scale-[0.98]"
-              >
-                New room
-              </Button>
-
-              <div
-                role="group"
-                aria-label="Room timer"
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                <span className="text-xs text-muted-foreground mr-1">
-                  Expires in
-                </span>
-                {DURATION_OPTIONS.map((hours) => {
-                  const selected = durationHours === hours;
-                  return (
-                    <button
-                      key={hours}
-                      type="button"
-                      disabled={busy}
-                      aria-pressed={selected}
-                      data-testid={`ttl-${hours}`}
-                      onClick={() => setDurationHours(hours)}
-                      className={`min-h-[36px] px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
-                        selected
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-secondary text-foreground hover:border-foreground/50"
-                      }`}
-                    >
-                      {hours}h
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
         </section>
 
-        <div className="mx-auto w-full max-w-2xl flex items-center justify-between gap-4 text-xs text-muted-foreground">
-          <span>End-to-end encrypted in your browser. Nothing is saved.</span>
+        <div className="mx-auto w-full max-w-3xl flex items-center justify-between gap-4 text-xs text-muted-foreground pt-2">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck
+              className="size-3.5 text-primary shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            Encrypted in your browser. Nothing is saved.
+          </span>
           <a
             href="#what-it-is"
             className="shrink-0 text-foreground/80 hover:text-primary transition-colors"
@@ -460,43 +554,42 @@ export function AshwordHome({
         id="what-it-is"
         className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
       >
-        <div className="mx-auto w-full max-w-2xl space-y-10">
+        <div className="mx-auto w-full max-w-3xl space-y-10">
           <div className="space-y-3">
             <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-foreground">
-              Some conversations shouldn&apos;t have a history.
+              Some chats should not stay around forever.
             </h2>
             <p className="text-sm text-muted-foreground max-w-[58ch] leading-relaxed">
-              Use Signal or WhatsApp for people you keep. Use Ashword for a
-              temporary room of up to 10 people to talk, pass API keys or files,
-              and burn everything when the moment ends.
+              Use WhatsApp or Signal for people you message every day. Use
+              Ashword when you just need a clean, private room for a project, a
+              file drop, or a quick talk — and want it gone after.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             <div className="border-t border-border pt-4 space-y-2">
-              <p className="text-sm font-medium text-foreground">No accounts</p>
+              <p className="text-sm font-medium text-foreground">No signup</p>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                No email, phone number, or install. Open the tab, start a room,
-                and leave nothing tied to your identity.
+                No email, no phone number, no app to install. Open the link and
+                start talking.
               </p>
             </div>
             <div className="border-t border-border pt-4 space-y-2">
               <p className="text-sm font-medium text-foreground">
-                Encrypted in browser
+                Locked to your room
               </p>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Messages, nicknames, and files (up to 2 MB) are encrypted with
-                AES-GCM before leaving your device. The server never stores
-                them.
+                Messages, names, and files (up to 2 MB) are encrypted on your
+                device before they travel. Nothing is stored in a database.
               </p>
             </div>
             <div className="border-t border-border pt-4 space-y-2">
               <p className="text-sm font-medium text-foreground">
-                Burn or auto-expire
+                Say it. Burn it.
               </p>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Hold Burn for 2 seconds to wipe every screen and drop every key,
-                or let the 1h, 6h, or 24h timer finish the job automatically.
+                Hold Burn for 2 seconds to wipe every screen right away, or let
+                the timer erase the room automatically.
               </p>
             </div>
           </div>
@@ -508,57 +601,59 @@ export function AshwordHome({
         id="how-it-works"
         className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
       >
-        <div className="mx-auto w-full max-w-2xl space-y-10">
+        <div className="mx-auto w-full max-w-3xl space-y-10">
           <div className="space-y-3">
             <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-foreground">
-              How to use Ashword
+              How it works
             </h2>
             <p className="text-sm text-muted-foreground max-w-[58ch] leading-relaxed">
-              You don&apos;t make up the five words yourself — Ashword generates
-              them randomly so nobody can guess your room.
+              Three steps. You never have to invent a password yourself.
             </p>
           </div>
 
-          <ol className="space-y-6">
-            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
-              <span className="text-xs text-primary pt-0.5">01</span>
+          <ol className="space-y-5">
+            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-primary/50 pl-4">
+              <span className="text-xs text-primary pt-0.5 font-medium">
+                01
+              </span>
               <div className="space-y-1">
                 <p className="text-sm font-medium text-foreground">
-                  Click New room (leave the five blanks empty)
+                  Hit New room
                 </p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Pick a timer (1h, 6h, or 24h) and click New room. Ashword
-                  rolls five random words from a 7,776-word list and opens your
-                  encrypted room.
+                  Pick how long the room should live (1h, 6h, or 24h) and click
+                  New room. Ashword picks 5 random words for you.
                 </p>
               </div>
             </li>
 
             <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
-              <span className="text-xs text-primary pt-0.5">02</span>
+              <span className="text-xs text-primary pt-0.5 font-medium">
+                02
+              </span>
               <div className="space-y-1">
                 <p className="text-sm font-medium text-foreground">
-                  Share the five generated words with your group
+                  Give those 5 words to your friend
                 </p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Copy the five words shown at the top of your room (or write
-                  them on a notebook). Your friend types those five words into
-                  the blanks on this page and clicks Knock.
+                  Copy the 5 words at the top of your room. Your friend types
+                  them into the 5 blanks on this page and hits Knock.
                 </p>
               </div>
             </li>
 
             <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
-              <span className="text-xs text-primary pt-0.5">03</span>
+              <span className="text-xs text-primary pt-0.5 font-medium">
+                03
+              </span>
               <div className="space-y-1">
                 <p className="text-sm font-medium text-foreground">
-                  Let them in, talk, then hold Burn
+                  Let them in, talk, then burn it
                 </p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Any member can tap Let in (and the host can switch on Let
-                  everyone in or Lock). When you&apos;re done, only the host can
-                  hold Burn for 2 seconds — every screen wipes and the old words
-                  stop working.
+                  Anyone inside can tap Let in. The host can turn on Lock when
+                  everyone arrives, and hold Burn for 2 seconds to erase the
+                  room for good.
                 </p>
               </div>
             </li>
@@ -566,72 +661,47 @@ export function AshwordHome({
         </div>
       </section>
 
-      {/* Section 3: For best anonymity */}
+      {/* Section 3: For best anonymity (6 simple, clear cards) */}
       <section
         id="anonymity"
         className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
       >
-        <div className="mx-auto w-full max-w-2xl space-y-10">
+        <div className="mx-auto w-full max-w-3xl space-y-10">
           <div className="space-y-3">
+            <div className="inline-flex items-center gap-2 text-xs text-primary">
+              <Lock className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Extra privacy</span>
+            </div>
             <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-foreground">
               For best anonymity
             </h2>
             <p className="text-sm text-muted-foreground max-w-[58ch] leading-relaxed">
-              Ashword encrypts your words, messages, nicknames, and files in the
-              browser so the server never sees plaintext. If you also want to
-              minimize network-level metadata (IP address, timing, browser
-              fingerprint), pair it with good opsec:
+              Ashword hides what you say and send. If you also want to hide who
+              connected and from where, follow these simple habits:
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
-              <p className="text-sm font-medium text-foreground">
-                Hide your IP address
-              </p>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Route through Tor, a trusted no-logs VPN, or a proxy/IP rotator
-                so neither your ISP nor the relay server sees your real IP.
-              </p>
-            </div>
-
-            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
-              <p className="text-sm font-medium text-foreground">
-                Use a hardened private browser
-              </p>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Use Tor Browser, Mullvad Browser, or a fresh private/incognito
-                window so cookies, cache, and anonymous sessions vanish when you
-                close it.
-              </p>
-            </div>
-
-            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
-              <p className="text-sm font-medium text-foreground">
-                Pass the five words out-of-band
-              </p>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Share the words in person, by voice, or on a separate encrypted
-                channel. Switch on Lock once everyone is inside, then hold Burn
-                when done.
-              </p>
-            </div>
-
-            <div className="border border-border rounded bg-card/50 p-4 space-y-1.5">
-              <p className="text-sm font-medium text-foreground">
-                Know the physical limits
-              </p>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                No web app can stop screenshots, screen recordings, a
-                compromised device, or someone you choose to let into the room.
-              </p>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {ANONYMITY_TIPS.map((tip) => (
+              <div
+                key={tip.tag}
+                className="rounded border border-border bg-card/55 p-4 space-y-2 hover:border-foreground/30 transition-colors"
+              >
+                <span className="text-[11px] text-primary">{tip.tag}</span>
+                <p className="text-sm font-medium text-foreground">
+                  {tip.title}
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {tip.body}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
       <footer className="border-t border-border px-4 py-8 sm:px-10">
-        <div className="mx-auto w-full max-w-2xl flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
+        <div className="mx-auto w-full max-w-3xl flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
           <span>Ashword — Say it. Burn it.</span>
           <a
             href={GITHUB_REPO_URL}

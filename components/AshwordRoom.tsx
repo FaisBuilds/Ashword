@@ -2,6 +2,22 @@
 
 import * as React from "react";
 import Image from "next/image";
+import {
+  Check,
+  Clock,
+  Copy,
+  DoorOpen,
+  Eye,
+  EyeOff,
+  Flame,
+  Lock,
+  LockOpen,
+  LogOut,
+  Paperclip,
+  SendHorizontal,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MAX_FILE_BYTES } from "@/lib/ashword/crypto";
 import { playKnockSound } from "@/lib/ashword/sound";
@@ -367,8 +383,13 @@ export function AshwordRoom({
       {draggingFile ? (
         <div
           aria-live="polite"
-          className="pointer-events-none fixed inset-4 z-40 flex items-center justify-center rounded border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs"
+          className="pointer-events-none fixed inset-4 z-40 flex flex-col items-center justify-center gap-2 rounded border-2 border-dashed border-primary bg-background/95 backdrop-blur-xs"
         >
+          <Paperclip
+            className="size-6 text-primary"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <p className="text-sm text-foreground text-center px-4">
             Drop file to encrypt and send (max {formatFileSize(MAX_FILE_BYTES)})
           </p>
@@ -401,56 +422,74 @@ export function AshwordRoom({
         </div>
       ) : null}
 
-      {/* Top navigation & room status */}
-      <header className="shrink-0 border-b border-border bg-card/60 backdrop-blur-xs">
+      {/* Top header */}
+      <header className="shrink-0 border-b border-border bg-card/75 backdrop-blur-xs">
         <div className="mx-auto w-full max-w-3xl px-4 py-3 sm:px-8 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <Image
               src="/ashword-logo.svg"
               alt="Ashword"
-              width={24}
-              height={24}
+              width={26}
+              height={26}
               className="shrink-0"
             />
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-              <span className="text-xs tracking-[0.18em] uppercase text-foreground font-medium">
-                Ashword
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 rounded border border-border bg-background px-2.5 py-1 text-xs text-foreground">
                 <span
                   aria-hidden="true"
                   className={`size-1.5 rounded-full ${
-                    connected ? "bg-primary" : "bg-muted-foreground/50 animate-pulse"
+                    connected
+                      ? "bg-primary"
+                      : "bg-muted-foreground/50 animate-pulse"
                   }`}
+                />
+                <Users
+                  className="size-3.5 text-muted-foreground"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
                 />
                 <span data-testid="room-status">
                   {connected ? `${memberCount} in room` : "Connecting…"}
                 </span>
-                <span className="text-[11px] text-muted-foreground/70">
+                <span className="text-[11px] text-muted-foreground">
                   {isFull ? "· full" : `/ ${MAX_MEMBERS}`}
                 </span>
               </span>
+
               {remainingMs !== null ? (
                 <span
-                  data-testid="room-countdown"
-                  className="text-[11px] tabular-nums text-muted-foreground bg-secondary border border-border px-2 py-0.5 rounded"
+                  className="inline-flex items-center gap-1.5 rounded border border-border bg-background px-2.5 py-1 text-xs tabular-nums text-muted-foreground"
                   title="Time until this room burns automatically"
                 >
-                  {formatCountdown(remainingMs)}
+                  <Clock
+                    className="size-3.5 text-muted-foreground/80"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span data-testid="room-countdown">
+                    {formatCountdown(remainingMs)}
+                  </span>
                 </span>
               ) : null}
+
               {locked ? (
                 <span
                   data-testid="room-locked-badge"
-                  className="border border-primary/60 bg-primary/10 px-2 py-0.5 text-[11px] text-primary rounded"
+                  className="inline-flex items-center gap-1 rounded border border-primary/50 bg-primary/10 px-2 py-1 text-[11px] text-primary"
                 >
+                  <Lock className="size-3" strokeWidth={1.75} aria-hidden="true" />
                   Locked
                 </span>
               ) : openDoor ? (
                 <span
                   data-testid="room-open-door-badge"
-                  className="border border-border bg-secondary px-2 py-0.5 text-[11px] text-foreground rounded"
+                  className="inline-flex items-center gap-1 rounded border border-border bg-secondary px-2 py-1 text-[11px] text-foreground"
                 >
+                  <DoorOpen
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                   Let everyone in
                 </span>
               ) : null}
@@ -492,13 +531,18 @@ export function AshwordRoom({
                   }
                 }}
                 onBlur={() => cancelBurnHold()}
-                className="relative overflow-hidden min-h-[34px] px-3.5 text-xs font-medium border border-primary rounded bg-secondary text-foreground cursor-pointer select-none touch-none disabled:opacity-50"
+                className="relative overflow-hidden inline-flex items-center gap-1.5 min-h-[36px] px-3.5 text-xs font-medium border border-primary rounded bg-primary/15 text-foreground hover:bg-primary/25 cursor-pointer select-none touch-none transition-colors disabled:opacity-50"
               >
                 <span
                   ref={burnFillRef}
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 bg-primary origin-left"
                   style={{ transform: "scaleX(0)" }}
+                />
+                <Flame
+                  className="relative z-10 size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
                 />
                 <span className="relative z-10">
                   {isBurningNow
@@ -514,111 +558,167 @@ export function AshwordRoom({
                 size="sm"
                 variant="outline"
                 onClick={() => void onLeaveRoom()}
-                className="min-h-[34px] cursor-pointer active:scale-[0.98]"
+                className="min-h-[36px] cursor-pointer active:scale-[0.98]"
               >
-                Leave
+                <LogOut
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>Leave</span>
               </Button>
             )}
           </div>
         </div>
 
-        {/* Secondary slim controls row */}
+        {/* Secondary slim controls strip */}
         <div className="border-t border-border/60">
           <div className="mx-auto w-full max-w-3xl px-4 py-2 sm:px-8 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {isHost ? (
-                <>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={openDoor}
-                    disabled={togglingControl !== null}
-                    data-testid="open-door-toggle"
-                    onClick={() => void handleToggleOpenDoorClick()}
-                    className={`min-h-[30px] px-2.5 text-[11px] border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
-                      openDoor
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-border bg-transparent text-muted-foreground hover:text-foreground hover:border-foreground/50"
-                    }`}
-                  >
-                    Let everyone in: {openDoor ? "On" : "Off"}
-                  </button>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={locked}
-                    disabled={togglingControl !== null}
-                    data-testid="lock-toggle"
-                    onClick={() => void handleToggleLockClick()}
-                    className={`min-h-[30px] px-2.5 text-[11px] border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
-                      locked
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-transparent text-muted-foreground hover:text-foreground hover:border-foreground/50"
-                    }`}
-                  >
-                    Lock: {locked ? "On" : "Off"}
-                  </button>
-                </>
-              ) : (
-                <span className="text-[11px] text-muted-foreground">
-                  End-to-end encrypted · live in memory only
-                </span>
-              )}
-            </div>
-
-            {words ? (
-              <div className="flex items-center gap-2">
+            {isHost ? (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setWordsHidden((prev) => !prev)}
-                  className="min-h-[30px] px-2.5 text-[11px] border border-border rounded bg-transparent text-muted-foreground hover:text-foreground hover:border-foreground/50 transition-colors cursor-pointer"
+                  role="switch"
+                  aria-checked={openDoor}
+                  disabled={togglingControl !== null}
+                  data-testid="open-door-toggle"
+                  onClick={() => void handleToggleOpenDoorClick()}
+                  className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 text-[11px] border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                    openDoor
+                      ? "border-foreground bg-foreground text-background font-medium"
+                      : "border-border bg-background/60 text-muted-foreground hover:text-foreground hover:border-foreground/40"
+                  }`}
                 >
-                  {wordsHidden ? "Show words" : "Hide words"}
+                  <DoorOpen
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>Let everyone in: {openDoor ? "On" : "Off"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={locked}
+                  disabled={togglingControl !== null}
+                  data-testid="lock-toggle"
+                  onClick={() => void handleToggleLockClick()}
+                  className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 text-[11px] border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                    locked
+                      ? "border-primary bg-primary text-primary-foreground font-medium"
+                      : "border-border bg-background/60 text-muted-foreground hover:text-foreground hover:border-foreground/40"
+                  }`}
+                >
+                  {locked ? (
+                    <Lock
+                      className="size-3"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <LockOpen
+                      className="size-3"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Lock: {locked ? "On" : "Off"}</span>
                 </button>
               </div>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <ShieldCheck
+                  className="size-3.5 text-primary"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                Encrypted in your browser · Nothing is saved
+              </span>
+            )}
+
+            {words ? (
+              <button
+                type="button"
+                onClick={() => setWordsHidden((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 min-h-[30px] px-2.5 text-[11px] border border-border rounded bg-background/60 text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors cursor-pointer"
+              >
+                {wordsHidden ? (
+                  <Eye
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <EyeOff
+                    className="size-3"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{wordsHidden ? "Show words" : "Hide words"}</span>
+              </button>
             ) : null}
           </div>
         </div>
 
-        {/* Invite words slip (host only, collapsible) */}
+        {/* Invite words ticket (host only, collapsible) */}
         {words && !wordsHidden ? (
           <div
-            className={`border-t border-border/60 bg-background/70 ${
+            className={`border-t border-border/60 bg-background/85 ${
               isBurningNow ? "ashword-to-ash" : ""
             }`}
           >
-            <div className="mx-auto w-full max-w-3xl px-4 py-3 sm:px-8 flex flex-wrap items-center justify-between gap-3">
+            <div className="mx-auto w-full max-w-3xl px-4 py-3 sm:px-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="space-y-1.5 min-w-0">
                 <p className="text-[11px] text-muted-foreground">
-                  Room invite words — give these 5 words to anyone you want to
-                  knock:
+                  Share these 5 words so friends can knock:
                 </p>
-                <p
+                <div
                   data-testid="room-words"
-                  className="text-sm sm:text-base tracking-wide text-foreground select-all break-words font-medium"
+                  className="flex flex-wrap items-center gap-1.5 select-all"
                 >
-                  {words.join(" ")}
-                </p>
+                  {words.map((w, idx) => (
+                    <React.Fragment key={`${w}-${idx}`}>
+                      <span className="inline-flex items-center rounded border border-border bg-card px-2.5 py-0.5 text-xs sm:text-sm font-medium text-foreground">
+                        {w}
+                      </span>
+                      {idx < words.length - 1 ? " " : null}
+                    </React.Fragment>
+                  ))}
+                </div>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => void handleCopyWords()}
-                className="min-h-[34px] shrink-0 cursor-pointer active:scale-[0.98]"
+                className="min-h-[34px] w-fit shrink-0 cursor-pointer active:scale-[0.98]"
               >
-                {copied ? "Copied" : "Copy words"}
+                {copied ? (
+                  <Check
+                    className="size-3.5 text-primary"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Copy
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{copied ? "Copied" : "Copy words"}</span>
               </Button>
             </div>
           </div>
         ) : null}
       </header>
 
-      {/* Incoming knocks alert bar */}
+      {/* Incoming knocks banner */}
       {pendingKnocks.length > 0 ? (
         <section
           aria-label="Incoming knocks"
-          className="shrink-0 border-b border-primary/40 bg-primary/10 px-4 py-3 sm:px-8"
+          className="shrink-0 border-b border-primary/45 bg-primary/10 px-4 py-3 sm:px-8"
         >
           <div className="mx-auto w-full max-w-3xl space-y-2">
             {pendingKnocks.map((knock) => (
@@ -633,7 +733,7 @@ export function AshwordRoom({
                     className="size-2 rounded-full bg-primary animate-pulse shrink-0"
                   />
                   <span>
-                    Someone is knocking with your five words.
+                    Someone is knocking with your 5 words.
                     {isFull ? " (Room is full.)" : ""}
                   </span>
                 </div>
@@ -672,19 +772,26 @@ export function AshwordRoom({
       <section className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
         <div
           data-testid="message-list"
-          className={`mx-auto w-full max-w-3xl space-y-3 ${
+          className={`mx-auto w-full max-w-3xl space-y-3.5 ${
             isBurningNow ? "ashword-to-ash" : ""
           }`}
         >
           {messages.length === 0 ? (
-            <div className="my-10 rounded border border-dashed border-border bg-card/40 p-6 space-y-3">
-              <p className="text-sm text-foreground font-medium">
-                Room is live and encrypted.
+            <div className="my-12 mx-auto max-w-md rounded border border-dashed border-border bg-card/45 p-6 text-center space-y-3">
+              <div className="mx-auto flex size-9 items-center justify-center rounded border border-border bg-background text-primary">
+                <ShieldCheck
+                  className="size-4"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </div>
+              <p className="text-sm font-medium text-foreground">
+                Room is live and encrypted
               </p>
-              <p className="text-xs text-muted-foreground leading-relaxed max-w-[54ch]">
+              <p className="text-xs text-muted-foreground leading-relaxed">
                 {isHost
-                  ? "Share the five words above so someone can knock. Messages and files (up to 2 MB, drag-and-drop or File) exist only in memory — reloading clears them, and holding Burn wipes everyone."
-                  : "You're inside. Messages and files (up to 2 MB, drag-and-drop or File) live in memory only and disappear when you reload or when the host burns the room."}
+                  ? "Copy the 5 words above and send them to your friend. Nothing typed or dropped here is saved — reload clears chat, Burn wipes everyone."
+                  : "You're inside. Type below or drop a file (up to 2 MB). Everything disappears on reload or burn."}
               </p>
             </div>
           ) : (
@@ -697,17 +804,23 @@ export function AshwordRoom({
                 }`}
               >
                 <div
-                  className={`max-w-[88%] sm:max-w-[78%] rounded border px-3.5 py-2.5 space-y-1 ${
+                  className={`max-w-[88%] sm:max-w-[76%] rounded border px-4 py-3 space-y-1.5 ${
                     msg.mine
-                      ? "border-primary/40 bg-secondary"
+                      ? "border-primary/45 bg-secondary"
                       : "border-border bg-card"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-4 text-[11px] text-muted-foreground">
-                    <span className={msg.mine ? "text-primary" : "text-foreground/80"}>
+                    <span
+                      className={
+                        msg.mine
+                          ? "text-primary font-medium"
+                          : "text-foreground/85 font-medium"
+                      }
+                    >
                       {msg.mine ? "you" : msg.senderName || "peer"}
                     </span>
-                    <span className="tabular-nums">
+                    <span className="tabular-nums text-muted-foreground/80">
                       {new Date(msg.ts).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
@@ -717,21 +830,28 @@ export function AshwordRoom({
 
                   {msg.file ? (
                     <div className="pt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0">
-                        <p
-                          data-testid="file-name"
-                          className="truncate text-foreground font-medium"
-                        >
-                          {msg.file.name}
-                        </p>
-                        <p className="text-muted-foreground text-[11px]">
-                          {formatFileSize(msg.file.size)}
-                          {msg.file.status === "transferring"
-                            ? ` · ${msg.mine ? "Sending" : "Receiving"} ${msg.file.receivedChunks}/${Math.max(1, msg.file.totalChunks)}`
-                            : msg.file.status === "error"
-                              ? " · Integrity check failed"
-                              : " · Encrypted"}
-                        </p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Paperclip
+                          className="size-3.5 text-primary shrink-0"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p
+                            data-testid="file-name"
+                            className="truncate text-foreground font-medium"
+                          >
+                            {msg.file.name}
+                          </p>
+                          <p className="text-muted-foreground text-[11px]">
+                            {formatFileSize(msg.file.size)}
+                            {msg.file.status === "transferring"
+                              ? ` · ${msg.mine ? "Sending" : "Receiving"} ${msg.file.receivedChunks}/${Math.max(1, msg.file.totalChunks)}`
+                              : msg.file.status === "error"
+                                ? " · Integrity check failed"
+                                : " · Encrypted"}
+                          </p>
+                        </div>
                       </div>
                       {msg.file.status === "ready" && msg.file.blobUrl ? (
                         <a
@@ -757,10 +877,10 @@ export function AshwordRoom({
         </div>
       </section>
 
-      {/* Composer dock */}
+      {/* Unified bottom composer dock */}
       <form
         onSubmit={handleSend}
-        className="shrink-0 border-t border-border bg-card/60 backdrop-blur-xs px-4 py-3 sm:px-8"
+        className="shrink-0 border-t border-border bg-card/75 backdrop-blur-xs px-4 py-3 sm:px-8"
       >
         <div className="mx-auto w-full max-w-3xl space-y-2">
           {fileError ? (
@@ -774,7 +894,7 @@ export function AshwordRoom({
           ) : null}
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <div className="flex items-center gap-1.5 sm:w-32 shrink-0 rounded border border-border bg-background px-2.5">
+            <div className="flex items-center gap-1.5 sm:w-32 shrink-0 rounded border border-border bg-background px-2.5 focus-within:border-foreground/50 transition-colors">
               <span
                 aria-hidden="true"
                 className="text-[11px] text-muted-foreground select-none"
@@ -793,11 +913,11 @@ export function AshwordRoom({
                 value={nickname}
                 onChange={(e) => onChangeNickname(e.target.value)}
                 placeholder="name"
-                className="w-full min-h-[38px] bg-transparent text-xs text-muted-foreground placeholder:text-muted-foreground/50 focus:text-foreground focus:outline-none"
+                className="w-full min-h-[40px] bg-transparent text-xs text-muted-foreground placeholder:text-muted-foreground/50 focus:text-foreground focus:outline-none"
               />
             </div>
 
-            <div className="flex flex-1 items-center gap-2 min-w-0">
+            <div className="flex flex-1 items-center gap-1.5 min-w-0 rounded border border-border bg-background p-1 focus-within:border-primary/80 transition-colors">
               <input
                 ref={fileInputRef}
                 data-testid="file-input"
@@ -809,17 +929,24 @@ export function AshwordRoom({
                   void handleFileSelection(chosen);
                 }}
               />
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 disabled={!connected || sendingFile}
                 data-testid="file-button"
+                title="Send encrypted file (max 2 MB)"
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[40px] shrink-0 cursor-pointer active:scale-[0.98]"
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded text-xs text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
-                {sendingFile ? "Sending…" : "File"}
-              </Button>
+                <Paperclip
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">
+                  {sendingFile ? "Sending…" : "File"}
+                </span>
+              </button>
+
               <label htmlFor="ashword-message" className="sr-only">
                 Message
               </label>
@@ -833,18 +960,25 @@ export function AshwordRoom({
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={
                   connected
-                    ? "Write a message or drop a file (max 2 MB)…"
+                    ? "Write a message or drop a file…"
                     : "Connecting…"
                 }
-                className="flex-1 min-w-0 min-h-[40px] bg-background border border-border rounded px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                className="flex-1 min-w-0 min-h-[34px] bg-transparent px-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
               />
+
               <Button
                 type="submit"
+                size="sm"
                 disabled={!connected || sending || draft.trim().length === 0}
                 data-testid="send-button"
-                className="min-h-[40px] shrink-0 cursor-pointer active:scale-[0.98]"
+                className="min-h-[34px] px-3.5 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer active:scale-[0.98]"
               >
-                Send
+                <span>Send</span>
+                <SendHorizontal
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </Button>
             </div>
           </div>
