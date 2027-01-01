@@ -48,8 +48,8 @@ const ANONYMITY_TIPS: ReadonlyArray<{
   },
   {
     tag: "04",
-    title: "Lock once everyone joins",
-    body: "Turn on Lock as soon as your group is inside. Even if someone finds your five words later, they cannot knock.",
+    title: "Spare devices & public Wi-Fi",
+    body: "Use a separate or burner device on public Wi-Fi instead of your personal phone and home network so nothing ties back to you.",
   },
   {
     tag: "05",
@@ -291,8 +291,8 @@ export function AshwordHome({
           </nav>
         </header>
 
-        <section className="mx-auto w-full max-w-3xl py-8 sm:py-12 space-y-8">
-          <div className="space-y-3">
+        <section className="mx-auto w-full max-w-3xl py-8 sm:py-12 space-y-6">
+          <div className="space-y-3 pb-2">
             <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-foreground leading-[1.12]">
               Five words. No history.
             </h1>
@@ -302,8 +302,8 @@ export function AshwordHome({
             </p>
           </div>
 
-          {/* Primary action: Create a new room — unmistakably separate and prominent */}
-          <div className="rounded border border-primary/45 bg-card p-5 sm:p-6 space-y-4">
+          {/* Primary action: Create a new room */}
+          <div className="rounded bg-card ring-1 ring-primary/35 p-5 sm:p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="space-y-1">
                 <p className="text-sm font-medium text-foreground">
@@ -326,7 +326,7 @@ export function AshwordHome({
               </Button>
             </div>
 
-            <div className="pt-3 border-t border-border/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Clock className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
                 Auto-burn timer
@@ -346,10 +346,10 @@ export function AshwordHome({
                       aria-pressed={selected}
                       data-testid={`ttl-${hours}`}
                       onClick={() => setDurationHours(hours)}
-                      className={`min-h-[34px] px-3 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                      className={`min-h-[34px] px-3 text-xs rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
                         selected
-                          ? "border-primary bg-primary/15 text-primary font-medium"
-                          : "border-border bg-background text-muted-foreground hover:text-foreground hover:border-foreground/40"
+                          ? "bg-primary/15 text-primary ring-1 ring-primary font-medium"
+                          : "bg-background text-muted-foreground ring-1 ring-border hover:text-foreground"
                       }`}
                     >
                       {hours}h
@@ -360,27 +360,25 @@ export function AshwordHome({
             </div>
           </div>
 
-          {/* Clear separator between Creating and Joining */}
-          <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            <span>or join an existing room</span>
-            <span className="h-px flex-1 bg-border" />
-          </div>
-
-          {/* Secondary panel: Join with 5 words */}
+          {/* Distinct Knock box with real contrast and warm surface */}
           <form
             onSubmit={handleSubmit}
-            className="rounded border border-border bg-card/45 p-5 sm:p-6 space-y-5"
+            className="rounded bg-secondary ring-1 ring-foreground/20 p-5 sm:p-6 space-y-5"
           >
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground">
-                Type the 5 words someone gave you, then knock on their door.
-              </p>
-              <KeyRound
-                className="size-4 text-muted-foreground/70 shrink-0 hidden sm:block"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground inline-flex items-center gap-2">
+                  <KeyRound
+                    className="size-4 text-primary shrink-0"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span>Join with 5 words</span>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Type the 5 words someone gave you, then knock on their door.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-3 gap-y-5">
@@ -398,7 +396,7 @@ export function AshwordHome({
                   >
                     <label
                       htmlFor={`ashword-word-${index + 1}`}
-                      className="text-[11px] text-muted-foreground"
+                      className="text-[11px] text-foreground/65"
                     >
                       0{index + 1}
                     </label>
@@ -437,10 +435,10 @@ export function AshwordHome({
                       onChange={(e) => handleWordChange(index, e.target.value)}
                       onKeyDown={(e) => handleKeyDown(index, e)}
                       placeholder="_____"
-                      className={`w-full min-h-[40px] bg-transparent border-0 border-b pb-2 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none transition-colors ${
+                      className={`w-full min-h-[40px] rounded bg-background px-2.5 text-sm text-foreground placeholder:text-muted-foreground/45 ring-1 focus:outline-none transition-colors ${
                         isUnknown
-                          ? "border-primary text-primary focus:border-primary"
-                          : "border-border focus:border-foreground"
+                          ? "ring-primary text-primary focus:ring-primary"
+                          : "ring-foreground/15 focus:ring-primary"
                       }`}
                     />
 
@@ -458,7 +456,7 @@ export function AshwordHome({
                         id={listboxId}
                         role="listbox"
                         data-testid={`word-suggestions-${index}`}
-                        className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-border bg-card py-1 shadow-xl"
+                        className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded bg-card ring-1 ring-border py-1 shadow-xl"
                       >
                         {activeSuggestions.map((candidate, sIdx) => {
                           const active = sIdx === highlightedIdx;
@@ -513,13 +511,12 @@ export function AshwordHome({
               <Button
                 ref={knockButtonRef}
                 type="submit"
-                variant="outline"
                 disabled={!canKnock}
-                className="min-h-[40px] px-5 border-foreground/40 text-foreground hover:bg-foreground hover:text-background cursor-pointer active:scale-[0.98]"
+                className="min-h-[42px] px-6 bg-foreground text-background hover:bg-foreground/90 font-medium cursor-pointer active:scale-[0.98] disabled:opacity-40"
               >
                 <span>{busy ? "Working…" : "Knock"}</span>
                 <ArrowRight
-                  className="size-3.5"
+                  className="size-4"
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />
@@ -552,7 +549,7 @@ export function AshwordHome({
       {/* Section 1: What Ashword is */}
       <section
         id="what-it-is"
-        className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
+        className="px-4 py-16 sm:px-10 sm:py-24"
       >
         <div className="mx-auto w-full max-w-3xl space-y-10">
           <div className="space-y-3">
@@ -566,15 +563,15 @@ export function AshwordHome({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-            <div className="border-t border-border pt-4 space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+            <div className="rounded bg-card/70 p-5 space-y-2">
               <p className="text-sm font-medium text-foreground">No signup</p>
               <p className="text-xs text-muted-foreground leading-relaxed">
                 No email, no phone number, no app to install. Open the link and
                 start talking.
               </p>
             </div>
-            <div className="border-t border-border pt-4 space-y-2">
+            <div className="rounded bg-card/70 p-5 space-y-2">
               <p className="text-sm font-medium text-foreground">
                 Locked to your room
               </p>
@@ -583,7 +580,7 @@ export function AshwordHome({
                 device before they travel. Nothing is stored in a database.
               </p>
             </div>
-            <div className="border-t border-border pt-4 space-y-2">
+            <div className="rounded bg-card/70 p-5 space-y-2">
               <p className="text-sm font-medium text-foreground">
                 Say it. Burn it.
               </p>
@@ -599,7 +596,7 @@ export function AshwordHome({
       {/* Section 2: How to use it */}
       <section
         id="how-it-works"
-        className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
+        className="px-4 py-16 sm:px-10 sm:py-24"
       >
         <div className="mx-auto w-full max-w-3xl space-y-10">
           <div className="space-y-3">
@@ -611,8 +608,8 @@ export function AshwordHome({
             </p>
           </div>
 
-          <ol className="space-y-5">
-            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-primary/50 pl-4">
+          <ol className="space-y-4">
+            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start rounded bg-card/60 p-5">
               <span className="text-xs text-primary pt-0.5 font-medium">
                 01
               </span>
@@ -627,7 +624,7 @@ export function AshwordHome({
               </div>
             </li>
 
-            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
+            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start rounded bg-card/60 p-5">
               <span className="text-xs text-primary pt-0.5 font-medium">
                 02
               </span>
@@ -642,7 +639,7 @@ export function AshwordHome({
               </div>
             </li>
 
-            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start border-l border-border pl-4">
+            <li className="grid grid-cols-[2.25rem_1fr] gap-4 items-start rounded bg-card/60 p-5">
               <span className="text-xs text-primary pt-0.5 font-medium">
                 03
               </span>
@@ -661,10 +658,10 @@ export function AshwordHome({
         </div>
       </section>
 
-      {/* Section 3: For best anonymity (6 simple, clear cards) */}
+      {/* Section 3: For best anonymity (6 simple cards with red/ember hover underline) */}
       <section
         id="anonymity"
-        className="border-t border-border px-4 py-16 sm:px-10 sm:py-24"
+        className="px-4 py-16 sm:px-10 sm:py-24"
       >
         <div className="mx-auto w-full max-w-3xl space-y-10">
           <div className="space-y-3">
@@ -685,7 +682,7 @@ export function AshwordHome({
             {ANONYMITY_TIPS.map((tip) => (
               <div
                 key={tip.tag}
-                className="rounded border border-border bg-card/55 p-4 space-y-2 hover:border-foreground/30 transition-colors"
+                className="rounded bg-card/70 border-b-2 border-transparent hover:border-b-primary p-5 space-y-2 transition-colors"
               >
                 <span className="text-[11px] text-primary">{tip.tag}</span>
                 <p className="text-sm font-medium text-foreground">
@@ -700,7 +697,7 @@ export function AshwordHome({
         </div>
       </section>
 
-      <footer className="border-t border-border px-4 py-8 sm:px-10">
+      <footer className="px-4 py-12 sm:px-10">
         <div className="mx-auto w-full max-w-3xl flex flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
           <span>Ashword — Say it. Burn it.</span>
           <a
