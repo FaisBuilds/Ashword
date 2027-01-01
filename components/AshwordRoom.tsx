@@ -26,6 +26,7 @@ export interface AshwordRoomProps {
   memberCount: number;
   locked: boolean;
   openDoor: boolean;
+  expiresAt: string | null;
   nickname: string;
   messages: RoomMessage[];
   pendingKnocks: PendingKnock[];
@@ -36,10 +37,22 @@ export interface AshwordRoomProps {
   onApproveKnock: (knock: PendingKnock) => Promise<void>;
   onRejectKnock: (knock: PendingKnock) => Promise<void>;
   onBurnRoom: () => Promise<void>;
+  onRoomExpired: () => Promise<void>;
   onLeaveRoom: () => Promise<void>;
 }
 
 const MAX_MEMBERS = 10;
+const BURN_HOLD_MS = 2000;
+
+function formatCountdown(remainingMs: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
 
 export function AshwordRoom({
   words,
@@ -48,6 +61,7 @@ export function AshwordRoom({
   memberCount,
   locked,
   openDoor,
+  expiresAt,
   nickname,
   messages,
   pendingKnocks,
@@ -58,23 +72,117 @@ export function AshwordRoom({
   onApproveKnock,
   onRejectKnock,
   onBurnRoom,
+  onRoomExpired,
   onLeaveRoom,
 }: AshwordRoomProps) {
   const [draft, setDraft] = React.useState("");
   const [sending, setSending] = React.useState(false);
+  const [holdingBurn, setHoldingBurn] = React.useState(false);
   const [burning, setBurning] = React.useState(false);
   const [togglingControl, setTogglingControl] = React.useState<
     "lock" | "open_door" | null
   >(null);
   const [copied, setCopied] = React.useState(false);
   const [busyKnockId, setBusyKnockId] = React.useState<string | null>(null);
+  const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
+
   const bottomRef = React.useRef<HTMLDivElement | null>(null);
+  const burnFillRef = React.useRef<HTMLSpanElement | null>(null);
+  const burnRafRef = React.useRef<number | null>(null);
+  const burnStartRef = React.useRef<number | null>(null);
+  const burnTriggeredRef = React.useRef(false);
+  const expiredTriggeredRef = React.useRef(false);
 
   const isFull = memberCount >= MAX_MEMBERS;
 
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
+
+  const targetMs = React.useMemo(() => {
+    if (!expiresAt) return null;
+    const parsed = Date.parse(expiresAt);
+    return Number.isNaN(parsed) ? null : parsed;
+  }, [expiresAt]);
+
+  const remainingMs = targetMs !== null ? Math.max(0, targetMs - nowMs) : null;
+
+  // Tick once per second while a room countdown is active.
+  React.useEffect(() => {
+    if (targetMs === null) return;
+    expiredTriggeredRef.current = false;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [targetMs]);
+
+  // Wipe screen automatically when timer hits 0 even if host is offline.
+  React.useEffect(() => {
+    if (remainingMs !== null && remainingMs <= 0 && !expiredTriggeredRef.current) {
+      expiredTriggeredRef.current = true;
+      void onRoomExpired();
+    }
+  }, [remainingMs, onRoomExpired]);
+
+  const cancelBurnHold = React.useCallback(() => {
+    if (burnRafRef.current !== null) {
+      cancelAnimationFrame(burnRafRef.current);
+      burnRafRef.current = null;
+    }
+    burnStartRef.current = null;
+    if (burnFillRef.current) {
+      burnFillRef.current.style.transform = "scaleX(0)";
+    }
+    setHoldingBurn(false);
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (burnRafRef.current !== null) {
+        cancelAnimationFrame(burnRafRef.current);
+      }
+    };
+  }, []);
+
+  const triggerBurn = React.useCallback(async () => {
+    if (!isHost || burnTriggeredRef.current) return;
+    burnTriggeredRef.current = true;
+    setBurning(true);
+    try {
+      await onBurnRoom();
+    } finally {
+      burnTriggeredRef.current = false;
+      setBurning(false);
+      cancelBurnHold();
+    }
+  }, [cancelBurnHold, isHost, onBurnRoom]);
+
+  const startBurnHold = React.useCallback(() => {
+    if (!isHost || burning || burnTriggeredRef.current) return;
+    if (burnStartRef.current !== null) return;
+
+    burnStartRef.current = performance.now();
+    setHoldingBurn(true);
+
+    const step = (now: number) => {
+      if (burnStartRef.current === null) return;
+      const elapsed = now - burnStartRef.current;
+      const progress = Math.min(1, elapsed / BURN_HOLD_MS);
+      if (burnFillRef.current) {
+        burnFillRef.current.style.transform = `scaleX(${progress})`;
+      }
+      if (progress >= 1) {
+        burnRafRef.current = null;
+        burnStartRef.current = null;
+        void triggerBurn();
+        return;
+      }
+      burnRafRef.current = requestAnimationFrame(step);
+    };
+
+    burnRafRef.current = requestAnimationFrame(step);
+  }, [burning, isHost, triggerBurn]);
 
   async function handleSend(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -97,16 +205,6 @@ export function AshwordRoom({
       setTimeout(() => setCopied(false), 1800);
     } catch {
       // Clipboard may be unavailable in insecure contexts.
-    }
-  }
-
-  async function handleBurn() {
-    if (!isHost || burning) return;
-    setBurning(true);
-    try {
-      await onBurnRoom();
-    } finally {
-      setBurning(false);
     }
   }
 
@@ -167,6 +265,15 @@ export function AshwordRoom({
             <span className="text-[11px] text-muted-foreground">
               {isFull ? "(full · max 10)" : `(max ${MAX_MEMBERS})`}
             </span>
+            {remainingMs !== null ? (
+              <span
+                data-testid="room-countdown"
+                className="text-xs tabular-nums text-muted-foreground border border-border px-2 py-0.5 rounded"
+                title="Time until this room burns automatically"
+              >
+                {formatCountdown(remainingMs)}
+              </span>
+            ) : null}
             {locked ? (
               <span
                 data-testid="room-locked-badge"
@@ -217,16 +324,55 @@ export function AshwordRoom({
                 >
                   Lock: {locked ? "On" : "Off"}
                 </button>
-                <Button
+                <button
                   type="button"
-                  size="sm"
                   disabled={burning}
                   data-testid="burn-button"
-                  onClick={() => void handleBurn()}
-                  className="cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.98]"
+                  aria-label="Hold for 2 seconds to burn room"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 && e.pointerType === "mouse") return;
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Pointer capture optional in synthetic environments.
+                    }
+                    startBurnHold();
+                  }}
+                  onPointerUp={() => cancelBurnHold()}
+                  onPointerCancel={() => cancelBurnHold()}
+                  onLostPointerCapture={() => cancelBurnHold()}
+                  onPointerLeave={() => {
+                    if (!burning) cancelBurnHold();
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
+                      e.preventDefault();
+                      startBurnHold();
+                    }
+                  }}
+                  onKeyUp={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      cancelBurnHold();
+                    }
+                  }}
+                  onBlur={() => cancelBurnHold()}
+                  className="relative overflow-hidden h-8 px-3 text-xs font-medium border border-primary rounded bg-secondary text-foreground cursor-pointer select-none touch-none disabled:opacity-50"
                 >
-                  {burning ? "Burning…" : "Burn"}
-                </Button>
+                  <span
+                    ref={burnFillRef}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-primary origin-left"
+                    style={{ transform: "scaleX(0)" }}
+                  />
+                  <span className="relative z-10 mix-blend-normal">
+                    {burning
+                      ? "Burning…"
+                      : holdingBurn
+                        ? "Keep holding…"
+                        : "Hold to burn"}
+                  </span>
+                </button>
               </>
             ) : (
               <Button

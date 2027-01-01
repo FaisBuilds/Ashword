@@ -6,6 +6,17 @@ async function fillFiveWords(page: Page, words: string[]) {
   }
 }
 
+async function holdToBurn(page: Page) {
+  const button = page.getByTestId("burn-button");
+  await expect(button).toBeVisible();
+  const box = await button.boundingBox();
+  if (!box) throw new Error("Burn button bounding box unavailable");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(2200);
+  await page.mouse.up();
+}
+
 test.describe("Feature 2: Knock, lock and group", () => {
   test("any admitted member can approve newcomers in a 3-person encrypted group", async ({
     browser,
@@ -117,8 +128,8 @@ test.describe("Feature 2: Knock, lock and group", () => {
       expect(allWire).not.toContain("group-ping-301");
       expect(allWire).not.toContain("charlie-ack-302");
 
-      // Clean up by burning the room.
-      await hostPage.getByTestId("burn-button").click();
+      // Clean up by holding Burn for 2s.
+      await holdToBurn(hostPage);
       await expect(hostPage.getByTestId("burned-heading")).toHaveText(
         "Nothing here."
       );
@@ -231,8 +242,8 @@ test.describe("Feature 2: Knock, lock and group", () => {
         "2 in room"
       );
 
-      // Clean up by burning the room.
-      await hostPage.getByTestId("burn-button").click();
+      // Clean up by holding Burn for 2s.
+      await holdToBurn(hostPage);
       await expect(hostPage.getByTestId("burned-heading")).toHaveText(
         "Nothing here."
       );

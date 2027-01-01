@@ -280,6 +280,14 @@ test.describe("Data access & RLS isolation", () => {
           .select();
         expect(nonHostToggle).toEqual([]);
 
+        // Non-host admitted member cannot burn (DELETE) the room via API.
+        const { data: admittedGuestBurn } = await guest.client
+          .from("rooms")
+          .delete()
+          .eq("id", roomId)
+          .select();
+        expect(admittedGuestBurn).toEqual([]);
+
         // Both user #10 and user #11 knock while room has 9 admitted members.
         const user10 = extraUsers[6];
         const user11 = extraUsers[7];

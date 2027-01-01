@@ -58,6 +58,17 @@ async function fillFiveWords(page: Page, words: string[]) {
   }
 }
 
+async function holdToBurn(page: Page) {
+  const button = page.getByTestId("burn-button");
+  await expect(button).toBeVisible();
+  const box = await button.boundingBox();
+  if (!box) throw new Error("Burn button bounding box unavailable");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(2200);
+  await page.mouse.up();
+}
+
 test.describe("Feature 1: Walking skeleton", () => {
   test("wrong words show 'Nothing here.' and create nothing", async ({
     page,
@@ -196,8 +207,8 @@ test.describe("Feature 1: Walking skeleton", () => {
         expect(allWireData).not.toContain(hostRoomKeyB64);
       }
 
-      // 8. Host burns the room; both screens wipe to "Nothing here." and sessionStorage clears.
-      await hostPage.getByTestId("burn-button").click();
+      // 8. Host holds Burn for 2s; both screens wipe to "Nothing here." and sessionStorage clears.
+      await holdToBurn(hostPage);
       await expect(hostPage.getByTestId("burned-heading")).toHaveText(
         "Nothing here."
       );

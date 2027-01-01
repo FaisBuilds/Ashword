@@ -4,12 +4,16 @@ import * as React from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 
+export type RoomDurationHours = 1 | 6 | 24;
+
 export interface AshwordHomeProps {
-  onCreateRoom: () => Promise<void>;
+  onCreateRoom: (durationHours: RoomDurationHours) => Promise<void>;
   onKnockRoom: (words: string[]) => Promise<void>;
   busy: boolean;
   errorMessage: string | null;
 }
+
+const DURATION_OPTIONS: readonly RoomDurationHours[] = [1, 6, 24];
 
 export function AshwordHome({
   onCreateRoom,
@@ -18,6 +22,8 @@ export function AshwordHome({
   errorMessage,
 }: AshwordHomeProps) {
   const [words, setWords] = React.useState<string[]>(["", "", "", "", ""]);
+  const [durationHours, setDurationHours] =
+    React.useState<RoomDurationHours>(6);
   const inputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
 
   const canKnock = words.every((w) => w.trim().length > 0) && !busy;
@@ -137,24 +143,56 @@ export function AshwordHome({
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Button
-              type="submit"
-              disabled={!canKnock}
-              className="cursor-pointer active:scale-[0.98]"
-            >
-              {busy ? "Working…" : "Knock"}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="submit"
+                disabled={!canKnock}
+                className="cursor-pointer active:scale-[0.98]"
+              >
+                {busy ? "Working…" : "Knock"}
+              </Button>
 
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void onCreateRoom()}
-              className="cursor-pointer active:scale-[0.98]"
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void onCreateRoom(durationHours)}
+                className="cursor-pointer active:scale-[0.98]"
+              >
+                New room
+              </Button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Room timer"
+              className="flex items-center gap-1.5"
             >
-              New room
-            </Button>
+              <span className="text-xs text-muted-foreground mr-1">
+                Expires in
+              </span>
+              {DURATION_OPTIONS.map((hours) => {
+                const selected = durationHours === hours;
+                return (
+                  <button
+                    key={hours}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={selected}
+                    data-testid={`ttl-${hours}`}
+                    onClick={() => setDurationHours(hours)}
+                    className={`h-8 px-2.5 text-xs border rounded transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50 ${
+                      selected
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-secondary text-foreground hover:border-foreground/50"
+                    }`}
+                  >
+                    {hours}h
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </form>
       </section>

@@ -22,7 +22,10 @@ import {
   type ChatPayload,
   type EncryptedEnvelope,
 } from "@/lib/ashword/crypto";
-import { AshwordHome } from "@/components/AshwordHome";
+import {
+  AshwordHome,
+  type RoomDurationHours,
+} from "@/components/AshwordHome";
 import { AshwordKnock } from "@/components/AshwordKnock";
 import {
   AshwordRoom,
@@ -61,6 +64,7 @@ export default function Home() {
   const [memberCount, setMemberCount] = React.useState(1);
   const [locked, setLocked] = React.useState(false);
   const [openDoor, setOpenDoor] = React.useState(false);
+  const [expiresAt, setExpiresAt] = React.useState<string | null>(null);
   const [nickname, setNickname] = React.useState("");
   const [messages, setMessages] = React.useState<RoomMessage[]>([]);
   const [pendingKnocks, setPendingKnocks] = React.useState<PendingKnock[]>([]);
@@ -118,6 +122,7 @@ export default function Home() {
     setMemberCount(0);
     setLocked(false);
     setOpenDoor(false);
+    setExpiresAt(null);
     setNickname("");
     setMessages([]);
     setPendingKnocks([]);
@@ -197,11 +202,19 @@ export default function Home() {
 
     const { data: roomRow } = await supabase
       .from("rooms")
-      .select("id,locked,open_door")
+      .select("id,locked,open_door,expires_at")
       .eq("id", roomId)
       .maybeSingle();
 
     if (!roomRow) {
+      await wipeToBurned();
+      return;
+    }
+
+    if (
+      typeof roomRow.expires_at === "string" &&
+      Date.parse(roomRow.expires_at) <= Date.now()
+    ) {
       await wipeToBurned();
       return;
     }
@@ -212,6 +225,9 @@ export default function Home() {
     openDoorRef.current = nextOpenDoor;
     setLocked(nextLocked);
     setOpenDoor(nextOpenDoor);
+    if (typeof roomRow.expires_at === "string") {
+      setExpiresAt(roomRow.expires_at);
+    }
 
     const { data: rows } = await supabase
       .from("members")
@@ -282,6 +298,7 @@ export default function Home() {
       knockKey: CryptoKey;
       isHost: boolean;
       words: string[] | null;
+      expiresAt?: string | null;
       nickname?: string;
     }) => {
       await teardownConnections();
@@ -295,6 +312,9 @@ export default function Home() {
       approvingIdsRef.current.clear();
       setIsHost(params.isHost);
       setWords(params.words);
+      if (params.expiresAt) {
+        setExpiresAt(params.expiresAt);
+      }
       setNickname(
         params.nickname ??
           (params.isHost ? "host" : `peer-${userId.slice(0, 4)}`)
@@ -440,7 +460,7 @@ export default function Home() {
     };
   }, [enterRoom, ensureAnonymousUser, getSupabase, teardownConnections]);
 
-  async function handleCreateRoom() {
+  async function handleCreateRoom(durationHours: RoomDurationHours) {
     setBusy(true);
     setErrorMessage(null);
     try {
@@ -453,12 +473,14 @@ export default function Home() {
       const proof = await signPublicKey(knockKey, ecdh.publicKeyB64);
 
       const supabase = getSupabase();
-      const expiresAt = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+      const createdExpiresAt = new Date(
+        Date.now() + durationHours * 60 * 60 * 1000
+      ).toISOString();
 
       const { error: roomError } = await supabase.from("rooms").insert({
         id: roomId,
         host_id: userId,
-        expires_at: expiresAt,
+        expires_at: createdExpiresAt,
       });
       if (roomError) {
         throw new Error(roomError.message);
@@ -491,6 +513,7 @@ export default function Home() {
         knockKey,
         isHost: true,
         words: generatedWords,
+        expiresAt: createdExpiresAt,
       });
     } catch (err) {
       setErrorMessage(
@@ -792,6 +815,7 @@ export default function Home() {
     setWords(null);
     setLocked(false);
     setOpenDoor(false);
+    setExpiresAt(null);
     setNickname("");
     setMessages([]);
     setPendingKnocks([]);
@@ -811,6 +835,7 @@ export default function Home() {
         memberCount={memberCount}
         locked={locked}
         openDoor={openDoor}
+        expiresAt={expiresAt}
         nickname={nickname}
         messages={messages}
         pendingKnocks={pendingKnocks}
@@ -821,6 +846,7 @@ export default function Home() {
         onApproveKnock={handleApproveKnock}
         onRejectKnock={handleRejectKnock}
         onBurnRoom={handleBurnRoom}
+        onRoomExpired={wipeToBurned}
         onLeaveRoom={handleLeaveRoom}
       />
     );
